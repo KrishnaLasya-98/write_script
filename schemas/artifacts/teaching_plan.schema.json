@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/teaching_plan",
+  "title": "Teaching Plan",
+  "description": "Dynamic educational teaching plan derived from a textbook_lesson artifact. Duration is an OUTPUT estimate (range), never a fixed target. No target_duration_minutes.",
+  "type": "object",
+  "required": [
+    "version",
+    "lesson_id",
+    "grade",
+    "subject",
+    "lesson_title",
+    "learning_objectives",
+    "component_analyses",
+    "sections",
+    "estimated_duration",
+    "source"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string", "const": "1.0" },
+    "lesson_id": { "type": "string" },
+    "grade": { "type": ["string", "null"] },
+    "subject": { "type": ["string", "null"] },
+    "lesson_title": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "required": ["textbook_lesson_path"],
+      "additionalProperties": false,
+      "properties": {
+        "textbook_lesson_path": { "type": "string" },
+        "pdf_path": { "type": ["string", "null"] },
+        "file_hash": { "type": ["string", "null"] },
+        "lesson_page_start": { "type": ["integer", "null"] },
+        "lesson_page_end": { "type": ["integer", "null"] }
+      }
+    },
+    "learning_objectives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "statement", "source_components"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "category": {
+            "type": "string",
+            "enum": [
+              "knowledge",
+              "comprehension",
+              "application",
+              "communication",
+              "vocabulary",
+              "grammar",
+              "pronunciation",
+              "critical_thinking",
+              "life_skills"
+            ]
+          },
+          "statement": { "type": "string", "minLength": 1 },
+          "source_components": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "component_analyses": {
+      "type": "array",
+      "description": "Per-component pedagogical analysis with completeness status",
+      "items": {
+        "type": "object",
+        "required": [
+          "component_id",
+          "label",
+          "source_pages",
+          "instructional_purpose",
+          "content_priority",
+          "estimated_duration",
+          "confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "component_id": { "type": "string" },
+          "label": { "type": "string" },
+          "source_pages": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 },
+            "minItems": 1
+          },
+          "instructional_purpose": { "type": "string" },
+          "learning_objectives": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "content_density": {
+            "type": "string",
+            "enum": ["low", "medium", "high"]
+          },
+          "conceptual_complexity": {
+            "type": "string",
+            "enum": ["low", "medium", "high"]
+          },
+          "activity_complexity": {
+            "type": "string",
+            "enum": ["low", "medium", "high"]
+          },
+          "student_participation": {
+            "type": "string",
+            "enum": ["none", "light", "moderate", "high"]
+          },
+          "prerequisite_knowledge": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "recommended_teaching_approach": { "type": "string" },
+          "recommended_visual_strategies": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "content_priority": {
+            "type": "string",
+            "enum": ["REQUIRED", "OPTIONAL", "MERGEABLE", "SUPPORTING", "ASSESSMENT"]
+          },
+          "omit_reason": {
+            "type": ["string", "null"],
+            "description": "Required explanation when content is intentionally not given its own section"
+          },
+          "estimated_duration": {
+            "type": "object",
+            "required": ["min_seconds", "max_seconds", "confidence"],
+            "additionalProperties": false,
+            "properties": {
+              "min_seconds": { "type": "number", "minimum": 0 },
+              "max_seconds": { "type": "number", "minimum": 0 },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+          "char_count": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "source_components",
+          "learning_objectives",
+          "teaching_approach",
+          "visual_strategies",
+          "estimated_duration",
+          "content_priority",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string", "minLength": 1 },
+          "source_components": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "source_pages": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 }
+          },
+          "learning_objectives": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "teaching_approach": { "type": "string" },
+          "visual_strategies": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CHARACTER_SCENE",
+                "STORY_ANIMATION",
+                "AI_VIDEO",
+                "AI_IMAGE",
+                "IMAGE_TO_VIDEO",
+                "DIAGRAM",
+                "MOTION_GRAPHIC",
+                "MANIM",
+                "EDUCATIONAL_TEXT",
+                "TABLE",
+                "MAP",
+                "TIMELINE",
+                "STOCK_BROLL",
+                "OBJECT_DEMONSTRATION",
+                "ROLEPLAY",
+                "QUIZ",
+                "REUSABLE_ASSET"
+              ]
+            },
+            "minItems": 1
+          },
+          "estimated_duration": {
+            "type": "object",
+            "required": [
+              "min_seconds",
+              "max_seconds",
+              "midpoint_seconds",
+              "confidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "min_seconds": { "type": "number", "minimum": 0 },
+              "max_seconds": { "type": "number", "minimum": 0 },
+              "midpoint_seconds": { "type": "number", "minimum": 0 },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "content_priority": {
+            "type": "string",
+            "enum": ["REQUIRED", "OPTIONAL", "MERGEABLE", "SUPPORTING", "ASSESSMENT"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "approved", "revised"]
+          },
+          "narrative_beat": {
+            "type": ["string", "null"],
+            "description": "For story subsections: beat title from source"
+          },
+          "content_summary": { "type": "string" },
+          "rationale": { "type": "string" }
+        }
+      }
+    },
+    "estimated_duration": {
+      "type": "object",
+      "required": [
+        "min_seconds",
+        "max_seconds",
+        "midpoint_seconds",
+        "confidence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "min_seconds": { "type": "number", "minimum": 0 },
+        "max_seconds": { "type": "number", "minimum": 0 },
+        "midpoint_seconds": { "type": "number", "minimum": 0 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "method": {
+          "type": "string",
+          "description": "How the range was derived (content density + pedagogy; not a hard target)"
+        }
+      }
+    },
+    "omissions": {
+      "type": "array",
+      "description": "Explicit record of intentionally omitted or merged-away content",
+      "items": {
+        "type": "object",
+        "required": ["component_id", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "component_id": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "metadata": { "type": "object" }
+  }
+}

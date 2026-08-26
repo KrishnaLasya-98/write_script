@@ -26,7 +26,13 @@ from tools.base_tool import (
 _TEXT_ENDPOINT = "https://modelslab.com/api/v6/video/text2video_ultra"
 _IMAGE_ENDPOINT = "https://modelslab.com/api/v6/video/img2video_ultra"
 _V7_IMAGE_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/image-to-video"
+_V7_TEXT_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/text-to-video"
 _V7_FETCH_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/fetch"
+
+# Ultra endpoints support wan2.2 + ltx-2.3; v7 fusion supports many model_ids.
+_ULTRA_MODELS = {"wan2.2", "wan2.1", "ltx-2.3"}
+_DEFAULT_I2V_MODEL = "ltx-2.3"
+_DEFAULT_T2V_MODEL = "ltx-2.3"
 
 
 class ModelsLabVideo(BaseTool):
@@ -45,7 +51,7 @@ class ModelsLabVideo(BaseTool):
     agent_skills = ["ai-video-gen"]
     capabilities = ["text_to_video", "image_to_video"]
     supports = {"text_to_video": True, "image_to_video": True, "reference_image": True, "native_audio": False}
-    best_for = ["Wan 2.2 text-to-video and image-to-video clips"]
+    best_for = ["LTX 2.3 / Wan image-to-video and text-to-video clips via ModelsLab"]
     not_good_for = ["clips longer than the model frame limit"]
     fallback_tools = ["wan_video", "minimax_video"]
 
@@ -54,8 +60,17 @@ class ModelsLabVideo(BaseTool):
         "required": ["prompt"],
         "properties": {
             "prompt": {"type": "string"},
-            "operation": {"type": "string", "enum": ["text_to_video", "image_to_video"], "default": "text_to_video"},
-            "model": {"type": "string", "enum": ["wan2.2", "wan2.1"], "default": "wan2.2"},
+            "operation": {
+                "type": "string",
+                "enum": ["text_to_video", "image_to_video"],
+                "default": "image_to_video",
+            },
+            "model": {
+                "type": "string",
+                "enum": ["ltx-2.3", "wan2.2", "wan2.1"],
+                "default": "ltx-2.3",
+                "description": "ModelsLab Ultra model_id. Prefer ltx-2.3 for educational I2V.",
+            },
             "reference_image_url": {"type": "string"},
             "image_url": {"type": "string"},
             "portrait": {"type": "boolean", "default": False},
@@ -65,6 +80,12 @@ class ModelsLabVideo(BaseTool):
             "output_path": {"type": "string"},
             "poll_interval_seconds": {"type": "number", "default": 5},
             "timeout_seconds": {"type": "number", "default": 900},
+            "api_variant": {
+                "type": "string",
+                "enum": ["ultra", "v7"],
+                "default": "ultra",
+                "description": "ultra = v6 *2video_ultra (ltx-2.3/wan). v7 = video-fusion.",
+            },
         },
     }
 
@@ -102,25 +123,45 @@ class ModelsLabVideo(BaseTool):
         api_key = self._api_key()
         if not api_key:
             return ToolResult(success=False, error=self.install_instructions)
-        operation = str(inputs.get("operation", "text_to_video"))
+        operation = str(inputs.get("operation", "image_to_video"))
+        model = str(inputs.get("model", _DEFAULT_I2V_MODEL if operation == "image_to_video" else _DEFAULT_T2V_MODEL))
         reference = inputs.get("reference_image_url") or inputs.get("image_url")
         if operation == "image_to_video" and not reference:
-            return ToolResult(success=False, error="ModelsLab Wan 2.2 image-to-video requires reference_image_url.")
+            return ToolResult(
+                success=False,
+                error="ModelsLab image-to-video requires reference_image_url.",
+            )
 
         started = time.time()
-        payload = {
+        api_variant = str(inputs.get("api_variant", "ultra")).lower()
+        # Prefer Ultra for ltx-2.3 / wan; v7 for other fusion models.
+        use_ultra = api_variant == "ultra" or model in _ULTRA_MODELS
+
+        payload: dict[str, Any] = {
             "key": api_key,
-            "model_id": inputs.get("model", "wan2.2"),
+            "model_id": model,
             "prompt": inputs["prompt"],
             "portrait": bool(inputs.get("portrait", False)),
-            "negative_prompt": inputs.get("negative_prompt", "blurry, distorted, inconsistent character, flicker, text, watermark"),
+            "negative_prompt": inputs.get(
+                "negative_prompt",
+                "blurry, distorted, inconsistent character, flicker, text, watermark",
+            ),
             "output_type": "mp4",
             "fps": str(int(inputs.get("fps", 16))),
             "num_frames": str(int(inputs.get("num_frames", 81))),
         }
         if reference:
-            payload["init_image"] = [reference]
-        endpoint = _V7_IMAGE_ENDPOINT if operation == "image_to_video" else _TEXT_ENDPOINT
+            payload["init_image"] = [reference] if use_ultra or True else reference
+
+        if use_ultra:
+            endpoint = (
+                _IMAGE_ENDPOINT if operation == "image_to_video" else _TEXT_ENDPOINT
+            )
+        else:
+            endpoint = (
+                _V7_IMAGE_ENDPOINT if operation == "image_to_video" else _V7_TEXT_ENDPOINT
+            )
+
         try:
             response = requests.post(endpoint, json=payload, timeout=120)
             response.raise_for_status()
@@ -129,7 +170,8 @@ class ModelsLabVideo(BaseTool):
             task_id = data.get("id") or data.get("task_id") or data.get("request_id")
             fetch_url = data.get("fetch_result")
             future_links = [
-                link for link in (data.get("future_links") or [])
+                link
+                for link in (data.get("future_links") or [])
                 if isinstance(link, str) and link.startswith(("http://", "https://"))
             ]
             if not video_url and task_id:
@@ -139,45 +181,68 @@ class ModelsLabVideo(BaseTool):
                     if future_links:
                         for candidate in future_links:
                             probe = requests.get(candidate, timeout=30)
-                            if probe.status_code == 200 and probe.headers.get("content-type", "").startswith("video/"):
+                            if probe.status_code == 200 and probe.headers.get(
+                                "content-type", ""
+                            ).startswith("video/"):
                                 video_url = candidate
                                 break
                     if not video_url:
-                        if endpoint == _V7_IMAGE_ENDPOINT:
+                        if use_ultra:
+                            poll = requests.get(
+                                fetch_url
+                                or f"https://modelslab.com/api/v6/video/fetch/{task_id}",
+                                params={"key": api_key},
+                                timeout=60,
+                            )
+                        else:
                             poll = requests.post(
                                 f"{_V7_FETCH_ENDPOINT}/{task_id}",
                                 json={"key": api_key},
                                 timeout=60,
                             )
-                        else:
-                            poll = requests.get(
-                                fetch_url or f"https://modelslab.com/api/v6/video/fetch/{task_id}",
-                                params={"key": api_key},
-                                timeout=60,
-                            )
                         if poll.status_code == 200:
                             data = poll.json()
-                            video_url = self._find_url(data.get("output") or data.get("video") or data)
+                            video_url = self._find_url(
+                                data.get("output") or data.get("video") or data
+                            )
                     status = str(data.get("status", "")).lower()
                     if video_url:
                         break
                     if status in {"failed", "error", "cancelled"}:
-                        return ToolResult(success=False, error=f"ModelsLab Wan generation failed: {data}")
+                        return ToolResult(
+                            success=False,
+                            error=f"ModelsLab generation failed: {data}",
+                            model=model,
+                        )
             if not video_url:
-                return ToolResult(success=False, error=f"ModelsLab video response had no downloadable URL: {data}")
+                return ToolResult(
+                    success=False,
+                    error=f"ModelsLab video response had no downloadable URL: {data}",
+                    model=model,
+                )
             video = requests.get(video_url, timeout=180)
             video.raise_for_status()
             output_path = Path(inputs.get("output_path", "modelslab_video.mp4"))
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(video.content)
         except Exception as exc:
-            return ToolResult(success=False, error=f"ModelsLab Wan generation failed: {exc}", model="wan2.2")
+            return ToolResult(
+                success=False,
+                error=f"ModelsLab video generation failed: {exc}",
+                model=model,
+            )
 
         return ToolResult(
             success=True,
-            data={"provider": "modelslab", "model": "wan2.2", "video_url": video_url, "output": str(output_path)},
+            data={
+                "provider": "modelslab",
+                "model": model,
+                "operation": operation,
+                "video_url": video_url,
+                "output": str(output_path),
+            },
             artifacts=[str(output_path)],
             cost_usd=0.0,
             duration_seconds=round(time.time() - started, 2),
-            model="wan2.2",
+            model=model,
         )

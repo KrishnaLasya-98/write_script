@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/textbook_lesson",
+  "title": "Textbook Lesson",
+  "description": "Normalized lesson extracted from a textbook PDF. Source-of-truth artifact for educational pipelines. Traceable to PDF path and page numbers. Does not include target duration.",
+  "type": "object",
+  "required": ["version", "source", "lesson", "components", "pages", "extraction_confidence"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "string", "const": "1.0" },
+    "source": {
+      "type": "object",
+      "required": ["pdf_path", "file_hash", "page_count", "extractor"],
+      "additionalProperties": false,
+      "properties": {
+        "pdf_path": { "type": "string" },
+        "file_hash": {
+          "type": "string",
+          "description": "SHA-256 of the PDF bytes for provenance"
+        },
+        "page_count": { "type": "integer", "minimum": 1 },
+        "grade": { "type": ["string", "null"] },
+        "subject": { "type": ["string", "null"] },
+        "volume": { "type": ["string", "null"] },
+        "book_title": { "type": ["string", "null"] },
+        "extractor": {
+          "type": "string",
+          "description": "Extraction strategy id (e.g. pymupdf)"
+        },
+        "extraction_notes": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "description": "PDF format analysis produced BEFORE structure detection. Guides chunking and whether embeddings are used.",
+      "additionalProperties": true
+    },
+    "chunks": {
+      "type": "array",
+      "description": "Lesson-scoped text chunks with page provenance (from the analyze→chunk stage)",
+      "items": {
+        "type": "object",
+        "required": ["id", "page_start", "page_end", "char_count", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "heading": { "type": ["string", "null"] },
+          "page_start": { "type": "integer", "minimum": 1 },
+          "page_end": { "type": "integer", "minimum": 1 },
+          "char_count": { "type": "integer", "minimum": 0 },
+          "extraction_confidence": { "type": "number" },
+          "text": { "type": "string" }
+        }
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "required": ["id", "title", "page_start", "page_end"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "lesson_number": { "type": ["integer", "null"], "minimum": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "page_start": { "type": "integer", "minimum": 1 },
+        "page_end": { "type": "integer", "minimum": 1 },
+        "unit_id": {
+          "type": ["string", "null"],
+          "description": "Optional unit/chapter identifier when textbooks use units instead of lessons"
+        },
+        "selection": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "by": {
+              "type": "string",
+              "enum": ["lesson_number", "lesson_title", "unit_id", "query"]
+            },
+            "query": { "type": "string" },
+            "method": {
+              "type": "string",
+              "description": "Optional matcher detail (e.g. embedding)"
+            }
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "description": "Lesson sections/components with extensible labels (not a fixed English-only taxonomy)",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "type",
+          "pages",
+          "raw_text",
+          "extraction_confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "label": {
+            "type": "string",
+            "description": "Heading as printed in the textbook"
+          },
+          "type": {
+            "type": "string",
+            "description": "Normalized slug or semantic type when known; otherwise a slug of the label"
+          },
+          "pages": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 },
+            "minItems": 1,
+            "description": "1-based PDF page numbers this component spans"
+          },
+          "raw_text": {
+            "type": "string",
+            "description": "Extracted text for this component; empty string if unreadable (never fabricated)"
+          },
+          "elements": {
+            "type": "array",
+            "description": "Optional finer-grained elements (activities, questions) for later phases",
+            "items": { "type": "object" }
+          },
+          "extraction_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pdf_path": { "type": "string" },
+              "page_start": { "type": "integer", "minimum": 1 },
+              "page_end": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      }
+    },
+    "pages": {
+      "type": "array",
+      "description": "Per-page extraction record for the selected lesson (traceability + future visual inspection)",
+      "items": {
+        "type": "object",
+        "required": [
+          "page_number",
+          "char_count",
+          "text_extraction_confidence",
+          "raw_text",
+          "page_image_ref"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "page_number": { "type": "integer", "minimum": 1 },
+          "char_count": { "type": "integer", "minimum": 0 },
+          "text_extraction_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "is_image_heavy": { "type": "boolean" },
+          "raw_text": { "type": "string" },
+          "page_image_ref": {
+            "type": "string",
+            "description": "Stable reference for future page-image export/OCR (e.g. page:48)"
+          },
+          "page_image_path": {
+            "type": ["string", "null"],
+            "description": "Filesystem path if page image was exported; null when not exported"
+          },
+          "warnings": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Missing/unreadable content and low-confidence findings (never silently invent content)"
+    },
+    "extraction_confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Overall confidence for the selected lesson extraction"
+    },
+    "textbook_structure": {
+      "type": "object",
+      "description": "Optional book-level outline (lessons detected in this PDF)",
+      "additionalProperties": true
+    },
+    "metadata": { "type": "object" }
+  }
+}

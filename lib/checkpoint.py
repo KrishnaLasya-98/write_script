@@ -20,6 +20,8 @@ from schemas.artifacts import ARTIFACT_NAMES, validate_artifact
 ALL_KNOWN_STAGES = frozenset([
     "research", "proposal", "idea", "script", "scene_plan",
     "assets", "edit", "compose", "publish",
+    # educational-chapter pre-production
+    "source", "plan",
 ])
 
 # Backward-compatible alias — existing code / tests that import STAGES still work.

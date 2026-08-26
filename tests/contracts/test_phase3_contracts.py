@@ -120,20 +120,25 @@ class TestPiperTTS:
         assert "text_to_speech" in tool.capabilities
         assert "offline_generation" in tool.capabilities
 
-    def test_status_requires_piper_executable_even_if_python_package_imports(self, monkeypatch):
-        """F-12 regression: Piper generation shells out to `piper`, so importing
-        the Python package is not enough to mark the provider available."""
-        original_import = builtins.__import__
+    def test_status_available_via_piper_cli_or_python_module(self, monkeypatch):
+        """Piper is available when the CLI is on PATH, or via ``python -m piper``."""
         original_which = shutil.which
+        monkeypatch.setattr(
+            shutil, "which", lambda cmd: "C:/fake/piper" if cmd == "piper" else original_which(cmd)
+        )
+        assert PiperTTS().get_status() == ToolStatus.AVAILABLE
+
+    def test_status_unavailable_without_cli_or_module(self, monkeypatch):
+        original_which = shutil.which
+        original_import = builtins.__import__
 
         def fake_import(name, *args, **kwargs):
             if name == "piper":
-                return object()
+                raise ImportError("no piper")
             return original_import(name, *args, **kwargs)
 
         monkeypatch.setattr(shutil, "which", lambda cmd: None if cmd == "piper" else original_which(cmd))
         monkeypatch.setattr(builtins, "__import__", fake_import)
-
         assert PiperTTS().get_status() == ToolStatus.UNAVAILABLE
 
 

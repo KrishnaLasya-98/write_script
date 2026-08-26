@@ -1,0 +1,126 @@
+name: educational-chapter
+version: "1.1"
+description: >
+  Textbook lesson → teaching plan → script/scene plan → assets (image/video/TTS)
+  → compose → one final chapter video. Uses the same Backlot stage rail as other
+  OpenMontage pipelines (script / scene_plan / assets / compose).
+  No target duration. No Part 1/Part 2 user-facing deliverables.
+category: generated
+stability: beta
+
+default_checkpoint_policy: guided
+
+extensions:
+  custom_scripts: true
+  custom_playbooks: false
+  custom_skills: true
+  custom_tools: false
+
+required_skills:
+  - pipelines/educational-chapter/executive-producer
+  - meta/checkpoint-protocol
+  - meta/reviewer
+
+orchestration:
+  mode: executive-producer
+  skill: pipelines/educational-chapter/executive-producer
+  budget_default_usd: 50.00
+  max_revisions_per_stage: 2
+  max_send_backs: 2
+  max_wall_time_minutes: 480
+
+stages:
+  - name: source
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - textbook_lesson
+    tools_available:
+      - pdf_ingest
+    checkpoint_required: true
+    human_approval_default: false
+    success_criteria:
+      - Schema-valid textbook_lesson for the selected lesson
+
+  - name: plan
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - teaching_plan
+    tools_available:
+      - teaching_plan
+    checkpoint_required: true
+    human_approval_default: false
+    success_criteria:
+      - teaching_plan sections cover lesson components
+      - no target_duration inputs
+
+  - name: script
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - script
+    tools_available:
+      - generate_chapter
+    checkpoint_required: true
+    human_approval_default: false
+    success_criteria:
+      - Script sections cover every teaching-plan section
+      - Narration text is source-grounded
+
+  - name: scene_plan
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - scene_plan
+    tools_available:
+      - generate_chapter
+    checkpoint_required: true
+    human_approval_default: false
+    success_criteria:
+      - Every shot is a scene with timing
+      - Filmstrip-ready scene ids for Backlot
+
+  - name: assets
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - asset_manifest
+    tools_available:
+      - modelslab_image
+      - modelslab_video
+      - piper_tts
+      - modelslab_tts
+      - subtitle_gen
+    checkpoint_required: true
+    human_approval_default: false
+    review_focus:
+      - Image (flux-2-dev + cast-sheet I2I), video (ltx-2.3 I2V; ken_burns if wallet down)
+      - TTS: local Piper primary (EDUCATIONAL_TTS_PROVIDER=modelslab to opt into qwen)
+      - Captions from script SRT only — never Flux text-in-image
+      - Asset paths appear on Backlot filmstrip as they complete
+    success_criteria:
+      - asset_manifest lists image/video/audio per shot
+      - partial_progress updates after each section
+
+  - name: compose
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - render_report
+      - final_chapter
+    tools_available:
+      - generate_chapter
+      - video_stitch
+      - subtitle_gen
+    checkpoint_required: true
+    human_approval_default: true
+    review_focus:
+      - One final_chapter.mp4 only
+      - Audio-led timing
+      - Closed captions present
+      - Character/location continuity
+      - No double resizing
+    success_criteria:
+      - projects/<id>/renders/final_chapter.mp4 exists and plays
+      - Captions burned or attached
+      - Duration emerged from narration (no target duration)
+
+compatible_playbooks:
+  recommended:
+    - clean-professional
+  custom_allowed: true

@@ -113,8 +113,17 @@ function stageSub(st) {
     return `stalled? no activity for ${st.stalled_minutes}m\nask the agent for status`;
   }
   if (st.status === "in_progress" && st.partial_progress) {
-    const done = st.partial_progress.completed_scene_ids;
-    if (Array.isArray(done)) return `${done.length} scene${done.length === 1 ? "" : "s"} done`;
+    const pp = st.partial_progress;
+    const done = pp.completed_section_ids || pp.completed_scene_ids;
+    const total = pp.total_sections || pp.total_scenes;
+    if (Array.isArray(done) && total) {
+      const unit = pp.completed_section_ids ? "section" : "scene";
+      return `${done.length}/${total} ${unit}${total === 1 ? "" : "s"} done`;
+    }
+    if (Array.isArray(done)) {
+      const unit = pp.completed_section_ids ? "section" : "scene";
+      return `${done.length} ${unit}${done.length === 1 ? "" : "s"} done`;
+    }
     return "in progress";
   }
   if (st.status === "in_progress") return "in progress";

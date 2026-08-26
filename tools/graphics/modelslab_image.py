@@ -24,7 +24,7 @@ from tools.base_tool import (
 
 
 _ENDPOINT = "https://modelslab.com/api/v6/images/text2img"
-_MODELS = {"flux", "flux-2-dev"}
+_MODELS = {"flux", "flux-2-dev", "qwen"}
 
 
 class ModelsLabImage(BaseTool):
@@ -59,6 +59,10 @@ class ModelsLabImage(BaseTool):
             "width": {"type": "integer", "default": 1024},
             "height": {"type": "integer", "default": 576},
             "seed": {"type": "integer"},
+            "strength": {
+                "type": "number",
+                "description": "I2I prompt strength when init_image is set (lower = keep identity).",
+            },
             "output_path": {"type": "string"},
         },
     }
@@ -113,6 +117,11 @@ class ModelsLabImage(BaseTool):
         reference = inputs.get("init_image") or inputs.get("image_url")
         if reference:
             payload["init_image"] = reference
+            # Lower strength preserves faces/clothes from the cast reference sheet.
+            strength = inputs.get("strength")
+            if strength is None:
+                strength = float(os.environ.get("MODELSLAB_I2I_STRENGTH", "0.45"))
+            payload["strength"] = float(strength)
         if inputs.get("seed") is not None:
             payload["seed"] = int(inputs["seed"])
 

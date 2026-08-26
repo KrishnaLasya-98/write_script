@@ -137,6 +137,8 @@ class ModelsLabVideo(BaseTool):
         # Prefer Ultra for ltx-2.3 / wan; v7 for other fusion models.
         use_ultra = api_variant == "ultra" or model in _ULTRA_MODELS
 
+        # Ultra body (docs): key, model_id, prompt, init_image (string URL),
+        # negative_prompt, resolution, num_frames, fps, portrait, …
         payload: dict[str, Any] = {
             "key": api_key,
             "model_id": model,
@@ -146,12 +148,14 @@ class ModelsLabVideo(BaseTool):
                 "negative_prompt",
                 "blurry, distorted, inconsistent character, flicker, text, watermark",
             ),
-            "output_type": "mp4",
-            "fps": str(int(inputs.get("fps", 16))),
-            "num_frames": str(int(inputs.get("num_frames", 81))),
+            "fps": int(inputs.get("fps", 16)),
+            "num_frames": int(inputs.get("num_frames", 81)),
+            "resolution": int(inputs.get("resolution", 480)),
         }
         if reference:
-            payload["init_image"] = [reference] if use_ultra or True else reference
+            # Ultra docs: init_image is a single URL string.
+            # v7 fusion: init_image is an array of URLs.
+            payload["init_image"] = reference if use_ultra else [reference]
 
         if use_ultra:
             endpoint = (
@@ -166,16 +170,82 @@ class ModelsLabVideo(BaseTool):
             response = requests.post(endpoint, json=payload, timeout=120)
             response.raise_for_status()
             data = response.json()
-            video_url = self._find_url(data.get("output") or data.get("video") or data)
-            task_id = data.get("id") or data.get("task_id") or data.get("request_id")
+            
+            # Extract task info regardless of initial status
+            # ModelsLab uses camelCase "taskId" not snake_case "task_id"
+            video_url = self._find_url(data.get("output") or data.get("video") or data.get("links") or data)
+            task_id = (
+                data.get("id") 
+                or data.get("taskId")  # camelCase from Ultra API
+                or data.get("task_id") 
+                or data.get("request_id")
+            )
             fetch_url = data.get("fetch_result")
+            
+            # If we have a task_id, the job is queued - start polling
+            # Don't fail immediately on "error" or "queued" status if task_id exists
+            if not task_id and str(data.get("status", "")).lower() in {"error", "failed"}:
+                # Retry once via v7 Seedance I2V if Ultra rejects the request
+                if use_ultra and operation == "image_to_video":
+                    v7_payload = {
+                        "key": api_key,
+                        "model_id": "seedance-i2v",
+                        "init_image": [reference],
+                        "prompt": inputs["prompt"],
+                        "negative_prompt": payload["negative_prompt"],
+                    }
+                    response = requests.post(_V7_IMAGE_ENDPOINT, json=v7_payload, timeout=120)
+                    response.raise_for_status()
+                    data = response.json()
+                    use_ultra = False
+                    model = "seedance-i2v"
+                    if str(data.get("status", "")).lower() == "error":
+                        return ToolResult(
+                            success=False,
+                            error=f"ModelsLab generation failed: {data}",
+                            model=model,
+                        )
+                else:
+                    return ToolResult(
+                        success=False,
+                        error=f"ModelsLab generation failed: {data}",
+                        model=model,
+                    )
+            
+            # Continue with polling if we have task_id
             future_links = [
                 link
                 for link in (data.get("future_links") or [])
                 if isinstance(link, str) and link.startswith(("http://", "https://"))
             ]
             if not video_url and task_id:
-                deadline = time.monotonic() + float(inputs.get("timeout_seconds", 900))
+                # Wait 120s min, 300s (5min) max before polling
+                eta = data.get("eta", 120)
+                initial_wait = max(120, min(eta, 300))
+                time.sleep(initial_wait)
+                
+                # Poll future_links directly instead of fetch endpoint
+                if future_links:
+                    deadline = time.monotonic() + float(inputs.get("timeout_seconds", 900))
+                    while time.monotonic() < deadline:
+                        time.sleep(15)  # Poll every 15s
+                        for candidate in future_links:
+                            try:
+                                probe = requests.head(candidate, timeout=10)
+                                if probe.status_code == 200:
+                                    content_type = probe.headers.get("content-type", "")
+                                    content_length = int(probe.headers.get("content-length", "0"))
+                                    if "video" in content_type and content_length > 1000:
+                                        video_url = candidate
+                                        break
+                            except Exception:
+                                pass
+                        if video_url:
+                            break
+                
+                # Fallback: use fetch endpoint if direct URL polling failed
+                if not video_url:
+                    deadline = time.monotonic() + float(inputs.get("timeout_seconds", 900))
                 while time.monotonic() < deadline:
                     time.sleep(float(inputs.get("poll_interval_seconds", 5)))
                     if future_links:

@@ -98,7 +98,12 @@ class PiperTTS(BaseTool):
     def get_status(self) -> ToolStatus:
         if shutil.which("piper"):
             return ToolStatus.AVAILABLE
-        return ToolStatus.UNAVAILABLE
+        try:
+            import piper  # noqa: F401
+
+            return ToolStatus.AVAILABLE
+        except Exception:
+            return ToolStatus.UNAVAILABLE
 
     def estimate_cost(self, inputs: dict[str, Any]) -> float:
         return 0.0
@@ -116,13 +121,21 @@ class PiperTTS(BaseTool):
         result.duration_seconds = round(time.time() - start, 2)
         return result
 
+    def _piper_argv(self) -> list[str]:
+        exe = shutil.which("piper")
+        if exe:
+            return [exe]
+        import sys
+
+        return [sys.executable, "-m", "piper"]
+
     def _generate(self, inputs: dict[str, Any]) -> ToolResult:
         output_path = Path(inputs.get("output_path", "tts_output.wav"))
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         proc = subprocess.run(
             [
-                "piper",
+                *self._piper_argv(),
                 "--model", inputs.get("model", "en_US-lessac-medium"),
                 "--speaker", str(inputs.get("speaker_id", 0)),
                 "--length-scale", str(inputs.get("length_scale", 1.0)),

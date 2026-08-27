@@ -117,6 +117,11 @@ def pytest_configure(config):
         "live_api: test performs a real, billable API call. Skipped unless "
         f"{_ALLOW_ENV_FLAG}=1 is set.",
     )
+    config.addinivalue_line(
+        "markers",
+        "integration: end-to-end pipeline integration test. May run slowly and "
+        "requires local fixtures/data.",
+    )
 
 
 def pytest_collection_modifyitems(config, items):

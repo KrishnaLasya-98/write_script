@@ -1,7 +1,7 @@
 """Full chapter orchestrator: teaching plan sections → one final_chapter.mp4.
 
 Writes the same Backlot stage rail as other OpenMontage pipelines:
-source → plan → script → scene_plan → assets → compose.
+research → proposal → idea → script → scene_plan → assets → compose.
 """
 
 from __future__ import annotations
@@ -11,19 +11,34 @@ import logging
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
 from lib.checkpoint import init_project, write_checkpoint
 from lib.educational_chapter.scripts import build_section_package
 from lib.educational_chapter.characters import build_lesson_cast
+from lib.educational_chapter.chapter_qa import run_chapter_qa
 from lib.educational_chapter.section_render import render_section
 from lib.educational_slice.resolution import PROJECT_RESOLUTION
 from lib.paths import PROJECTS_DIR
+from lib.pipeline_state import (
+    ProjectLock,
+    compute_inputs_hash,
+    invalidate_downstream,
+    stage_is_current,
+    write_sentinel,
+)
 
 _log = logging.getLogger(__name__)
 PIPELINE_TYPE = "educational-chapter"
 STYLE = "clean-professional"
+
+# Ordered stages for the educational-chapter pipeline.
+#
+# ``scene_plan`` = Step 7 offline storyboard (plan_chapter_scenes).
+# ``chapter`` = assets + compose (paid generation when LIVE).
+EDUCATIONAL_CHAPTER_STAGES: list[str] = ["scene_plan", "chapter"]
 
 _VISUAL_TO_SCENE = {
     "STORY_ANIMATION": "animation",
@@ -116,7 +131,7 @@ def _bootstrap_backlot(
     _safe_checkpoint(
         pipeline_dir,
         pid,
-        "source",
+        "research",
         "completed",
         {"textbook_lesson_path": str(lesson_dest)},
         pipeline_type=PIPELINE_TYPE,
@@ -127,9 +142,20 @@ def _bootstrap_backlot(
     _safe_checkpoint(
         pipeline_dir,
         pid,
-        "plan",
+        "proposal",
         "completed",
         {"teaching_plan_path": str(plan_dest)},
+        pipeline_type=PIPELINE_TYPE,
+        style_playbook=STYLE,
+        human_approval_required=False,
+        human_approved=True,
+    )
+    _safe_checkpoint(
+        pipeline_dir,
+        pid,
+        "idea",
+        "completed",
+        {"cast_note": "Grade-4 ages locked in character bible"},
         pipeline_type=PIPELINE_TYPE,
         style_playbook=STYLE,
         human_approval_required=False,
@@ -187,35 +213,50 @@ def _build_script_and_scene_plan(
             shot_t = start
             for shot in shots:
                 sd = float(shot.get("duration") or (dur / max(1, len(shots))))
-                scenes.append(
-                    {
-                        "id": f"{sid}_{shot['shot_id']}",
-                        "type": _scene_type(str(shot.get("visual_type") or "")),
-                        "description": str(
-                            shot.get("description") or shot.get("visual_type") or title
-                        )[:500],
-                        "start_seconds": round(shot_t, 3),
-                        "end_seconds": round(shot_t + sd, 3),
-                        "script_section_id": sid,
-                        "required_assets": [
-                            {
-                                "type": "image",
-                                "description": "Still for I2V / hold",
-                                "source": "generate",
-                            },
-                            {
-                                "type": "video",
-                                "description": "LTX motion from still",
-                                "source": "generate",
-                            },
-                            {
-                                "type": "narration",
-                                "description": "local Piper TTS narration (piper_tts)",
-                                "source": "generate",
-                            },
-                        ],
-                    }
-                )
+                cam = shot.get("camera") or {}
+                intents = shot.get("intents") or {}
+                scene_entry: dict[str, Any] = {
+                    "id": f"{sid}_{shot['shot_id']}",
+                    "type": _scene_type(str(shot.get("visual_type") or "")),
+                    "description": str(
+                        shot.get("description") or shot.get("visual_type") or title
+                    )[:500],
+                    "start_seconds": round(shot_t, 3),
+                    "end_seconds": round(shot_t + sd, 3),
+                    "script_section_id": sid,
+                    "shot_language": {
+                        "shot_size": cam.get("shot_size"),
+                        "camera_movement": cam.get("movement"),
+                        "angle": cam.get("angle"),
+                    },
+                    "narrative_role": shot.get("narrative_intent")
+                    or intents.get("narrative_intent"),
+                    "shot_intent": shot.get("description") or intents.get("visual_intent"),
+                    "character_actions": shot.get("intents", {}).get("character_action")
+                    or shot.get("character_action")
+                    or [],
+                    "animation_intent": shot.get("animation_intent")
+                    or intents.get("animation_intent"),
+                    "render_backend": (shot.get("generation") or {}).get("render_backend"),
+                    "required_assets": [
+                        {
+                            "type": "image",
+                            "description": "Still for I2V / parallax",
+                            "source": "generate",
+                        },
+                        {
+                            "type": "video",
+                            "description": "Story motion from still (I2V or parallax)",
+                            "source": "generate",
+                        },
+                        {
+                            "type": "narration",
+                            "description": "local Piper TTS narration (piper_tts)",
+                            "source": "generate",
+                        },
+                    ],
+                }
+                scenes.append(scene_entry)
                 shot_t += sd
         t = end
 
@@ -258,10 +299,10 @@ def _collect_section_assets(
         shot_id = shot["shot_id"]
         scene_id = f"{section_id}_{shot_id}"
         candidates = [
-            ("image", section_dir / "assets" / "images" / f"{shot_id}.png", tool_img, "flux-2-dev"),
-            ("video", section_dir / "assets" / "videos" / f"{shot_id}_fixture.mp4", tool_vid, "ltx-2.3"),
-            ("video", section_dir / "assets" / "videos" / f"{shot_id}.mp4", tool_vid, "ltx-2.3"),
-            ("video", section_dir / "assets" / "segments" / f"{shot_id}_muxed.mp4", tool_vid, "ltx-2.3"),
+            ("image", section_dir / "assets" / "images" / f"{shot_id}.png", tool_img, "qwen"),
+            ("video", section_dir / "assets" / "videos" / f"{shot_id}_fixture.mp4", tool_vid, "wan2.2"),
+            ("video", section_dir / "assets" / "videos" / f"{shot_id}.mp4", tool_vid, "wan2.2"),
+            ("video", section_dir / "assets" / "segments" / f"{shot_id}_muxed.mp4", tool_vid, "wan2.2"),
             ("narration", section_dir / "assets" / "audio" / f"{shot_id}.wav", tool_tts, tts_model),
         ]
         seen_types: set[str] = set()
@@ -371,7 +412,7 @@ def _stitch_sections(section_mp4s: list[Path], output: Path) -> None:
                 "clips": [str(p) for p in section_mp4s],
                 "output_path": str(output),
                 "transition": "cut",
-                "auto_normalize": True,
+                "auto_normalize": False,
                 "target_resolution": (
                     f"{PROJECT_RESOLUTION['target_width']}x"
                     f"{PROJECT_RESOLUTION['target_height']}"
@@ -398,6 +439,8 @@ def run_chapter(
     generation_mode: str = "DRY_RUN",
     resume: bool = True,
     section_ids: list[str] | None = None,
+    parallel_sections: bool = False,
+    max_parallel_workers: int = 3,
 ) -> dict[str, Any]:
     mode = generation_mode.upper()
     if mode not in {"DRY_RUN", "LIVE"}:
@@ -444,8 +487,9 @@ def run_chapter(
         "blockers": [],
         "backlot_project_id": project_id,
         "backlot_stages": [
-            "source",
-            "plan",
+            "research",
+            "proposal",
+            "idea",
             "script",
             "scene_plan",
             "assets",
@@ -458,12 +502,13 @@ def run_chapter(
         "deliverable": "final_chapter.mp4",
         "internal_sections_only": True,
         "models": {
-            "image": "flux-2-dev",
-            "video": "ltx-2.3",
+            "image": "qwen",
+            "video": "wan2.2",
             "video_default_operation": "image_to_video",
             "tts": "piper_tts",
             "tts_model": "en_US-lessac-medium",
             "tts_note": "Set EDUCATIONAL_TTS_PROVIDER=modelslab to use qwen-tts instead",
+            "audio_led": True,
         },
         "voice_locked": True,
         "aspect_ratio": "16:9",
@@ -471,8 +516,52 @@ def run_chapter(
     }
     _write_json(meta / "chapter_manifest.json", chapter_manifest)
 
-    # ── script + scene_plan (Backlot filmstrip source) ──────────────
+    # ── script + scene_plan from approved storyboard (Step 7 SoT) ──
+    from lib.educational_chapter.production import (
+        chapter_qa_max_retries,
+        deterministic_chapter_filename,
+        failed_shots_from_reports,
+        prepare_packages_for_generation,
+        run_final_video_qa,
+        selective_retry_and_recompose,
+        write_production_report,
+    )
+
     cast = build_lesson_cast(textbook)
+    prep = prepare_packages_for_generation(
+        project_dir=project_dir,
+        textbook=textbook,
+        plan=plan,
+        plan_sections=plan_sections,
+        generation_mode=mode,
+        section_ids=section_ids,
+        lesson_cast=cast,
+    )
+    packages = list(prep["packages"])
+    storyboard = prep.get("storyboard")
+    chapter_report["storyboard_source"] = {
+        "source": prep.get("source"),
+        "chapter_id": (storyboard or {}).get("chapter_id"),
+        "hash": prep.get("storyboard_hash"),
+        "path": str(meta / "chapter_storyboard.json") if storyboard else None,
+    }
+    chapter_report["storyboard_hash"] = prep.get("storyboard_hash")
+    chapter_report["invalidated_shots"] = prep.get("invalidated_shots") or []
+
+    grade = (
+        (textbook.get("source") or {}).get("grade")
+        or (storyboard or {}).get("lesson", {}).get("grade")
+        or "4"
+    )
+    chapter_index = int((storyboard or {}).get("chapter_index") or 0)
+    deliverable_name = deterministic_chapter_filename(
+        grade=grade,
+        chapter_index=chapter_index,
+        lesson_title=str(lesson_title),
+        chapter_id=(storyboard or {}).get("chapter_id"),
+    )
+    chapter_report["deliverable_filename"] = deliverable_name
+
     _write_json(
         artifacts_dir / "character_bible.json",
         {
@@ -483,22 +572,11 @@ def run_chapter(
             "locations": list(cast["locations"].values()),
             "note": (
                 "Cast is derived from this lesson only — not shared across the book. "
-                "Portrait sheets under cast/ + Flux I2I continuity lock faces across shots."
+                "Portrait sheets under cast/ + Qwen I2I continuity lock faces across shots. "
+                "Grade-4 ages: Swami 50-55 (beard, no mustache); Devotee 12-13 (no facial hair)."
             ),
         },
     )
-    packages: list[dict[str, Any]] = []
-    for section in plan_sections:
-        package = build_section_package(
-            textbook_lesson=textbook,
-            teaching_section=section,
-            lesson_cast=cast,
-        )
-        packages.append(package)
-        _write_json(
-            sections_root / section["id"] / "meta" / "section_package.json",
-            package,
-        )
 
     script, scene_plan = _build_script_and_scene_plan(
         lesson_title=str(lesson_title),
@@ -550,38 +628,160 @@ def run_chapter(
 
     # ── assets: per-section image / video / TTS ─────────────────────
     section_mp4s: list[Path] = []
-    for package in packages:
-        sid = package["section"]["id"]
-        section_dir = sections_root / sid
-        sec_report = render_section(
-            package=package,
-            section_dir=section_dir,
-            generation_mode=mode,
-            resume=resume,
-        )
-        chapter_report["api_calls"] += int(sec_report.get("api_calls") or 0)
-        chapter_report["cost_usd"] += float(sec_report.get("cost_usd") or 0)
-        chapter_report["sections"].append(
-            {
-                "section_id": sid,
-                "title": package["section"].get("title"),
-                "success": sec_report.get("success"),
-                "mp4": sec_report.get("section_mp4"),
-                "duration_seconds": sec_report.get("actual_duration_seconds"),
-                "beats": len(package.get("narration_beats") or []),
-                "shots": len(package.get("shot_plan") or []),
-                "blockers": sec_report.get("blockers") or [],
-                "resumed": sec_report.get("resumed", False),
-                "has_title_card": sec_report.get("has_title_card", False),
-                "has_closed_captions": sec_report.get("has_closed_captions", False),
-                "has_text_overlays": sec_report.get("has_text_overlays", False),
-                "caption_delivery": sec_report.get("caption_delivery"),
-            }
-        )
-        if not sec_report.get("success"):
-            chapter_report["blockers"].append(
-                f"{sid} failed: {'; '.join(sec_report.get('blockers') or [])}"
+    
+    if parallel_sections and len(packages) > 1:
+        # Parallel processing for multiple sections
+        _log.info(f"Processing {len(packages)} sections in parallel (max {max_parallel_workers} workers)")
+        
+        def render_section_worker(package: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+            """Worker function for parallel section rendering."""
+            sid = package["section"]["id"]
+            section_dir = sections_root / sid
+            sec_report = render_section(
+                package=package,
+                section_dir=section_dir,
+                generation_mode=mode,
+                resume=resume,
             )
+            return sid, sec_report
+        
+        # Track section reports in order
+        section_reports = {}
+        
+        with ThreadPoolExecutor(max_workers=min(max_parallel_workers, len(packages))) as executor:
+            # Submit all section render tasks
+            future_to_sid = {
+                executor.submit(render_section_worker, pkg): pkg["section"]["id"]
+                for pkg in packages
+            }
+            
+            # Collect results as they complete
+            for future in as_completed(future_to_sid):
+                sid = future_to_sid[future]
+                
+                try:
+                    sid_result, sec_report = future.result()
+                    section_reports[sid_result] = sec_report
+                    _log.info(f"Section {sid} completed: success={sec_report.get('success')}")
+                    
+                except Exception as exc:
+                    _log.error(f"Section {sid} failed with exception: {exc}")
+                    section_reports[sid] = {
+                        "success": False,
+                        "blockers": [str(exc)],
+                    }
+        
+        # Process results in original order
+        for package in packages:
+            sid = package["section"]["id"]
+            sec_report = section_reports.get(sid, {"success": False, "blockers": ["Not processed"]})
+            
+            chapter_report["api_calls"] += int(sec_report.get("api_calls") or 0)
+            chapter_report["cost_usd"] += float(sec_report.get("cost_usd") or 0)
+            chapter_report["sections"].append(
+                {
+                    "section_id": sid,
+                    "title": package["section"].get("title"),
+                    "success": sec_report.get("success"),
+                    "mp4": sec_report.get("section_mp4"),
+                    "duration_seconds": sec_report.get("actual_duration_seconds"),
+                    "beats": len(package.get("narration_beats") or []),
+                    "shots": len(package.get("shot_plan") or []),
+                    "blockers": sec_report.get("blockers") or [],
+                    "warnings": sec_report.get("warnings") or [],
+                    "shots_detail": sec_report.get("shots") or [],
+                    "resumed": sec_report.get("resumed", False),
+                    "has_title_card": sec_report.get("has_title_card", False),
+                    "has_closed_captions": sec_report.get("has_closed_captions", False),
+                    "has_text_overlays": sec_report.get("has_text_overlays", False),
+                    "title_card_mode": sec_report.get("title_card_mode"),
+                    "title_card_title": sec_report.get("title_card_title"),
+                    "title_card_duration": sec_report.get("title_card_duration"),
+                    "caption_delivery": sec_report.get("caption_delivery"),
+                }
+            )
+            
+            if not sec_report.get("success"):
+                chapter_report["blockers"].append(
+                    f"{sid} failed: {'; '.join(sec_report.get('blockers') or [])}"
+                )
+            else:
+                new_assets = _collect_section_assets(
+                    project_dir=project_dir,
+                    section_id=sid,
+                    package=package,
+                    mode=mode,
+                )
+                asset_manifest["assets"].extend(new_assets)
+                asset_manifest["total_cost_usd"] = float(chapter_report["cost_usd"])
+                for shot in package.get("shot_plan") or []:
+                    completed_scene_ids.append(f"{sid}_{shot['shot_id']}")
+                if sec_report.get("section_mp4"):
+                    section_mp4s.append(Path(sec_report["section_mp4"]))
+    
+    else:
+        # Sequential processing (original behavior)
+        for package in packages:
+            sid = package["section"]["id"]
+            section_dir = sections_root / sid
+            sec_report = render_section(
+                package=package,
+                section_dir=section_dir,
+                generation_mode=mode,
+                resume=resume,
+            )
+            chapter_report["api_calls"] += int(sec_report.get("api_calls") or 0)
+            chapter_report["cost_usd"] += float(sec_report.get("cost_usd") or 0)
+            chapter_report["sections"].append(
+                {
+                    "section_id": sid,
+                    "title": package["section"].get("title"),
+                    "success": sec_report.get("success"),
+                    "mp4": sec_report.get("section_mp4"),
+                    "duration_seconds": sec_report.get("actual_duration_seconds"),
+                    "beats": len(package.get("narration_beats") or []),
+                    "shots": len(package.get("shot_plan") or []),
+                    "blockers": sec_report.get("blockers") or [],
+                    "warnings": sec_report.get("warnings") or [],
+                    "shots_detail": sec_report.get("shots") or [],
+                    "resumed": sec_report.get("resumed", False),
+                    "has_title_card": sec_report.get("has_title_card", False),
+                    "has_closed_captions": sec_report.get("has_closed_captions", False),
+                    "has_text_overlays": sec_report.get("has_text_overlays", False),
+                    "title_card_mode": sec_report.get("title_card_mode"),
+                    "title_card_title": sec_report.get("title_card_title"),
+                    "title_card_duration": sec_report.get("title_card_duration"),
+                    "caption_delivery": sec_report.get("caption_delivery"),
+                }
+            )
+            if not sec_report.get("success"):
+                chapter_report["blockers"].append(
+                    f"{sid} failed: {'; '.join(sec_report.get('blockers') or [])}"
+                )
+                _write_assets_checkpoint(
+                    pipeline_dir=pipeline_dir,
+                    project_id=project_id,
+                    project_dir=project_dir,
+                    manifest=asset_manifest,
+                    completed_scene_ids=completed_scene_ids,
+                    total_scenes=len(all_scene_ids),
+                    cost_usd=float(chapter_report["cost_usd"]),
+                    status="failed",
+                    error="; ".join(chapter_report["blockers"]),
+                )
+                break
+
+            new_assets = _collect_section_assets(
+                project_dir=project_dir,
+                section_id=sid,
+                package=package,
+                mode=mode,
+            )
+            asset_manifest["assets"].extend(new_assets)
+            asset_manifest["total_cost_usd"] = float(chapter_report["cost_usd"])
+            for shot in package.get("shot_plan") or []:
+                completed_scene_ids.append(f"{sid}_{shot['shot_id']}")
+            section_mp4s.append(Path(sec_report["section_mp4"]))
             _write_assets_checkpoint(
                 pipeline_dir=pipeline_dir,
                 project_id=project_id,
@@ -590,32 +790,8 @@ def run_chapter(
                 completed_scene_ids=completed_scene_ids,
                 total_scenes=len(all_scene_ids),
                 cost_usd=float(chapter_report["cost_usd"]),
-                status="failed",
-                error="; ".join(chapter_report["blockers"]),
+                status="in_progress",
             )
-            break
-
-        new_assets = _collect_section_assets(
-            project_dir=project_dir,
-            section_id=sid,
-            package=package,
-            mode=mode,
-        )
-        asset_manifest["assets"].extend(new_assets)
-        asset_manifest["total_cost_usd"] = float(chapter_report["cost_usd"])
-        for shot in package.get("shot_plan") or []:
-            completed_scene_ids.append(f"{sid}_{shot['shot_id']}")
-        section_mp4s.append(Path(sec_report["section_mp4"]))
-        _write_assets_checkpoint(
-            pipeline_dir=pipeline_dir,
-            project_id=project_id,
-            project_dir=project_dir,
-            manifest=asset_manifest,
-            completed_scene_ids=completed_scene_ids,
-            total_scenes=len(all_scene_ids),
-            cost_usd=float(chapter_report["cost_usd"]),
-            status="in_progress",
-        )
 
     if len(section_mp4s) == len(plan_sections) and section_mp4s:
         _write_assets_checkpoint(
@@ -629,13 +805,13 @@ def run_chapter(
             status="completed",
         )
 
-        # ── compose: stitch → final_chapter.mp4 ─────────────────────
+        # ── compose: Remotion EducationalChapter (or FFmpeg stitch fallback)
         _safe_checkpoint(
             pipeline_dir,
             project_id,
             "compose",
             "in_progress",
-            {"compose_progress": {"status": "stitching"}},
+            {"compose_progress": {"status": "composing"}},
             pipeline_type=PIPELINE_TYPE,
             style_playbook=STYLE,
             human_approval_required=True,
@@ -643,24 +819,133 @@ def run_chapter(
             cost_snapshot={"total_spent_usd": float(chapter_report["cost_usd"])},
         )
         final = renders / "final_chapter.mp4"
-        _stitch_sections(section_mp4s, final)
-        duration = _ffprobe_duration(final)
+        named_final = renders / deliverable_name
+        from lib.educational_chapter.remotion_compose import compose_final_chapter
+
+        compose_report = compose_final_chapter(
+            project_dir,
+            final,
+            section_mp4s=section_mp4s,
+            stitch_fn=_stitch_sections,
+        )
+        # Deterministic deliverable copy (keep final_chapter.mp4 for resume paths)
+        if final.is_file():
+            try:
+                shutil.copy2(final, named_final)
+            except OSError as exc:
+                _log.warning("Could not write named deliverable %s: %s", named_final, exc)
+
+        duration = _ffprobe_duration(final) if final.is_file() else 0.0
+        qa = run_chapter_qa(
+            project_dir=project_dir,
+            final_mp4=final,
+            section_reports=chapter_report["sections"],
+            chapter_manifest=chapter_manifest,
+        )
+        final_video_qa = run_final_video_qa(
+            project_dir=project_dir,
+            final_mp4=final,
+            chapter_report=chapter_report,
+        )
+        _write_json(meta / "final_video_qa.json", final_video_qa)
+
+        retry_history: list[dict[str, Any]] = []
+        max_retries = chapter_qa_max_retries()
+        attempt = 0
+        while (
+            attempt < max_retries
+            and (
+                not qa.get("passed")
+                or not final_video_qa.get("passed")
+                or failed_shots_from_reports(chapter_report["sections"], qa)
+            )
+        ):
+            failed = failed_shots_from_reports(chapter_report["sections"], qa)
+            # Also pull weak shots from final video critical findings mentioning shot ids
+            if not failed and not qa.get("passed"):
+                # Recompose-only path when no shot mapping — break to avoid infinite loop
+                if attempt > 0:
+                    break
+            if not failed:
+                break
+            attempt += 1
+            _log.info(
+                "Chapter QA retry %s/%s for %s failed shots",
+                attempt,
+                max_retries,
+                len(failed),
+            )
+            retry_result = selective_retry_and_recompose(
+                project_dir=project_dir,
+                failed_shots=failed,
+                generation_mode=mode,
+                section_mp4s=section_mp4s,
+                stitch_fn=_stitch_sections,
+                final_path=final,
+            )
+            retry_history.append(
+                {
+                    "attempt": attempt,
+                    "failed_shots": failed,
+                    "retries": retry_result.get("retries"),
+                }
+            )
+            if final.is_file():
+                try:
+                    shutil.copy2(final, named_final)
+                except OSError:
+                    pass
+            duration = _ffprobe_duration(final) if final.is_file() else 0.0
+            qa = run_chapter_qa(
+                project_dir=project_dir,
+                final_mp4=final,
+                section_reports=chapter_report["sections"],
+                chapter_manifest=chapter_manifest,
+            )
+            final_video_qa = run_final_video_qa(
+                project_dir=project_dir,
+                final_mp4=final,
+                chapter_report=chapter_report,
+            )
+            _write_json(meta / "final_video_qa.json", final_video_qa)
+            compose_report = retry_result.get("compose_report") or compose_report
+
+        chapter_report["qa"] = qa
+        chapter_report["final_video_qa"] = final_video_qa
+        chapter_report["retry_history"] = retry_history
         chapter_report["final_chapter_mp4"] = str(final)
+        chapter_report["named_chapter_mp4"] = (
+            str(named_final) if named_final.is_file() else str(final)
+        )
         chapter_report["actual_duration_seconds"] = duration
-        chapter_report["success"] = True
-        chapter_report["closed_captions"] = "burned_in_plus_soft_track"
+        chapter_report["success"] = bool(qa.get("passed")) and bool(
+            final_video_qa.get("passed")
+        )
+        chapter_report["closed_captions"] = (
+            "remotion_burned_plus_soft"
+            if compose_report.get("compose_engine") == "remotion"
+            else "section_ffmpeg_burn_plus_soft"
+        )
         chapter_report["title_cards"] = True
         chapter_report["text_overlays"] = True
-        chapter_report["compose_engine"] = "ffmpeg_pillow"
+        chapter_report["compose_engine"] = compose_report.get(
+            "compose_engine", "ffmpeg_pillow"
+        )
+        chapter_report["compose_report"] = compose_report
+        chapter_report["caption_delivery"] = compose_report.get("caption_delivery")
         chapter_report["note"] = (
-            "Backlot stages: source → plan → script → scene_plan → assets → compose. "
-            "Titles/overlays/CC use Pillow + ffmpeg."
+            "Step 8: consumes Step 7 chapter_storyboard.json as source of truth. "
+            "Remotion owns learner text/CC; Qwen/Wan never paint educational text. "
+            "Audio-led timing; single-pass resize; selective shot retry on QA fail."
         )
         render_report = {
             "version": "1.0",
             "outputs": [
                 {
                     "path": _rel(project_dir, final),
+                    "named_path": _rel(project_dir, named_final)
+                    if named_final.is_file()
+                    else None,
                     "format": "mp4",
                     "codec": "h264",
                     "audio_codec": "aac",
@@ -668,15 +953,19 @@ def run_chapter(
                         f"{PROJECT_RESOLUTION['target_width']}x"
                         f"{PROJECT_RESOLUTION['target_height']}"
                     ),
-                    "fps": 24,
+                    "fps": PROJECT_RESOLUTION["fps"],
                     "duration_seconds": duration,
                     "platform_target": "educational_chapter",
                 }
             ],
             "render_time_seconds": round(time.time() - started, 2),
             "verification_notes": [
-                "One final_chapter.mp4",
-                "Closed captions burned + soft track where supported",
+                "One final_chapter.mp4 + deterministic Class_N_Chapter_NN_Title.mp4",
+                (
+                    "Remotion CaptionOverlay + chapter SRT soft mux"
+                    if compose_report.get("compose_engine") == "remotion"
+                    else "Section FFmpeg burned captions + soft track"
+                ),
             ],
         }
         _write_json(artifacts_dir / "render_report.json", render_report)
@@ -694,9 +983,333 @@ def run_chapter(
         )
     else:
         chapter_report["blockers"].append(
-            f"Assembled {len(section_mp4s)}/{len(plan_sections)} sections"
+            f"Assembled {len(section_mp4s)}/{len(packages)} sections"
         )
 
     chapter_report["elapsed_seconds"] = round(time.time() - started, 2)
+    prod_path = write_production_report(project_dir, chapter_report)
+    chapter_report["production_report"] = str(prod_path)
     _write_json(meta / "chapter_report.json", chapter_report)
     return chapter_report
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Step 7 — offline scene/shot planning (no paid APIs)
+# ─────────────────────────────────────────────────────────────────────────────
+
+
+def plan_chapter_scenes(
+    *,
+    textbook_lesson_path: Path,
+    teaching_plan_path: Path,
+    project_dir: Path,
+    section_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Full chapter scene/shot plan from textbook + teaching plan.
+
+    Does not call Qwen, Wan, or TTS. Writes storyboard + section packages
+    that later generation stages consume directly.
+    """
+    from lib.educational_chapter.storyboard import build_and_validate_chapter_storyboard
+
+    project_dir = Path(project_dir)
+    meta = project_dir / "meta"
+    sections_root = project_dir / "sections"
+    artifacts_dir = project_dir / "artifacts"
+    for d in (meta, sections_root, artifacts_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    textbook = json.loads(Path(textbook_lesson_path).read_text(encoding="utf-8"))
+    plan = json.loads(Path(teaching_plan_path).read_text(encoding="utf-8"))
+    if section_ids:
+        wanted = set(section_ids)
+        plan = {
+            **plan,
+            "sections": [s for s in (plan.get("sections") or []) if s.get("id") in wanted],
+        }
+
+    lesson_title = (
+        plan.get("lesson_title")
+        or (textbook.get("lesson") or {}).get("title")
+        or "Lesson"
+    )
+    started = time.time()
+    bundle = build_and_validate_chapter_storyboard(
+        textbook_lesson=textbook,
+        teaching_plan=plan,
+        project_dir=project_dir,
+    )
+    packages = list(bundle.get("packages") or [])
+    script, scene_plan = _build_script_and_scene_plan(
+        lesson_title=str(lesson_title),
+        packages=packages,
+    )
+    _write_json(artifacts_dir / "script.json", script)
+    _write_json(artifacts_dir / "scene_plan.json", scene_plan)
+
+    qa = bundle.get("qa") or {}
+    storyboard = bundle.get("storyboard") or {}
+    report = {
+        "stage": "scene_plan",
+        "success": not bool(qa.get("blocking")),
+        "paid_api_called": False,
+        "lesson_title": lesson_title,
+        "chapter_id": storyboard.get("chapter_id"),
+        "totals": storyboard.get("totals"),
+        "qa": {
+            "status": qa.get("status"),
+            "passed": qa.get("passed"),
+            "blocking": qa.get("blocking"),
+            "errors": qa.get("errors"),
+            "warnings": qa.get("warnings"),
+        },
+        "artifacts": {
+            **(bundle.get("artifacts") or {}),
+            "script": str(artifacts_dir / "script.json"),
+            "scene_plan": str(artifacts_dir / "scene_plan.json"),
+        },
+        "no_target_duration": True,
+        "duration_seconds": round(time.time() - started, 2),
+    }
+    _write_json(meta / "scene_plan_report.json", report)
+    return report
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Idempotent / resumable wrapper (Step 1 of the resumable-pipeline plan)
+#
+# This wrapper is what CLIs and agents should call. It preserves the exact
+# signature of ``run_chapter`` and adds:
+#
+#   1. A cross-platform project lock (only one runner per project at a time).
+#   2. Stage sentinels: if the ``chapter`` stage's inputs_hash matches an
+#      existing completed sentinel and the outputs still exist on disk, we
+#      return the cached report and make zero API calls.
+#   3. Manual retry: ``retry_stages`` invalidates the named stages plus any
+#      downstream stages before running.
+#
+# The wrapper deliberately does NOT change any generation, prompt, TTS,
+# render, or model behavior — those are Steps 2+ of the plan.
+# ─────────────────────────────────────────────────────────────────────────────
+
+# Files the ``chapter`` stage produces on success. Missing outputs
+# force a re-run even if the sentinel says the stage completed.
+def _chapter_outputs(project_dir: Path) -> dict[str, Path]:
+    return {
+        "final_chapter_mp4": project_dir / "renders" / "final_chapter.mp4",
+        "chapter_report": project_dir / "meta" / "chapter_report.json",
+    }
+
+
+def _chapter_inputs_hash(
+    *,
+    textbook_lesson_path: Path,
+    teaching_plan_path: Path,
+    generation_mode: str,
+    section_ids: list[str] | None,
+    parallel_sections: bool,
+    max_parallel_workers: int,
+    storyboard_hash: str | None = None,
+) -> str:
+    """Deterministic hash of the inputs to the ``chapter`` stage."""
+    return compute_inputs_hash(
+        {
+            "textbook_lesson_path": Path(textbook_lesson_path),
+            "teaching_plan_path": Path(teaching_plan_path),
+            "generation_mode": generation_mode.upper(),
+            "section_ids": sorted(section_ids) if section_ids else None,
+            "parallel_sections": bool(parallel_sections),
+            "max_parallel_workers": int(max_parallel_workers),
+            "storyboard_hash": storyboard_hash,
+        },
+        file_keys={"textbook_lesson_path", "teaching_plan_path"},
+    )
+
+
+def run_chapter_with_stages(
+    *,
+    textbook_lesson_path: Path,
+    teaching_plan_path: Path,
+    project_dir: Path,
+    generation_mode: str = "DRY_RUN",
+    resume: bool = True,
+    section_ids: list[str] | None = None,
+    parallel_sections: bool = False,
+    max_parallel_workers: int = 3,
+    retry_stages: list[str] | None = None,
+    force: bool = False,
+    stale_lock_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Idempotent, resumable, lock-protected wrapper around :func:`run_chapter`.
+
+    Parameters mirror ``run_chapter`` plus:
+
+    ``retry_stages``
+        Named stages to invalidate before running (downstream stages are also
+        invalidated).
+    ``force``
+        Ignore any existing sentinel and re-run from scratch. Equivalent to
+        ``retry_stages=EDUCATIONAL_CHAPTER_STAGES``.
+    ``stale_lock_seconds``
+        Override the default stale-lock threshold (useful for tests).
+    """
+    project_dir = Path(project_dir)
+    textbook_lesson_path = Path(textbook_lesson_path)
+    teaching_plan_path = Path(teaching_plan_path)
+
+    if not textbook_lesson_path.is_file():
+        raise FileNotFoundError(f"textbook_lesson_path not found: {textbook_lesson_path}")
+    if not teaching_plan_path.is_file():
+        raise FileNotFoundError(f"teaching_plan_path not found: {teaching_plan_path}")
+
+    project_dir.mkdir(parents=True, exist_ok=True)
+
+    lock_kwargs: dict[str, Any] = {"stage_hint": "chapter"}
+    if stale_lock_seconds is not None:
+        lock_kwargs["stale_after_seconds"] = stale_lock_seconds
+
+    with ProjectLock(project_dir, **lock_kwargs):
+        # 1) Manual invalidation.
+        if force:
+            retry_stages = list(EDUCATIONAL_CHAPTER_STAGES)
+        for stage in retry_stages or []:
+            invalidate_downstream(project_dir, stage, EDUCATIONAL_CHAPTER_STAGES)
+
+        # 2) Compute inputs hash for the chapter stage (includes storyboard SoT).
+        from lib.educational_chapter.production import (
+            load_approved_storyboard,
+            storyboard_inputs_hash,
+        )
+
+        sb_hash = None
+        try:
+            sb = load_approved_storyboard(project_dir, require_qa_pass=False)
+            sb_hash = storyboard_inputs_hash(sb)
+        except (ValueError, OSError, json.JSONDecodeError):
+            sb_hash = None
+
+        inputs_hash = _chapter_inputs_hash(
+            textbook_lesson_path=textbook_lesson_path,
+            teaching_plan_path=teaching_plan_path,
+            generation_mode=generation_mode,
+            section_ids=section_ids,
+            parallel_sections=parallel_sections,
+            max_parallel_workers=max_parallel_workers,
+            storyboard_hash=sb_hash,
+        )
+        outputs = _chapter_outputs(project_dir)
+
+        # 3) Skip when a completed sentinel matches and outputs exist.
+        if stage_is_current(
+            project_dir,
+            "chapter",
+            inputs_hash,
+            required_outputs=outputs.values(),
+        ):
+            _log.info(
+                "Stage 'chapter' is current (inputs_hash=%s); "
+                "skipping generation and returning cached report.",
+                inputs_hash[:12],
+            )
+            report_path = outputs["chapter_report"]
+            try:
+                cached = json.loads(report_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                cached = {}
+            cached["resumed_from_sentinel"] = True
+            cached["api_calls"] = 0
+            cached["inputs_hash"] = inputs_hash
+            return cached
+
+        # 4) Run the stage. ``run_chapter`` still performs its own
+        #    per-section / per-shot resume internally.
+        started = time.time()
+        try:
+            report = run_chapter(
+                textbook_lesson_path=textbook_lesson_path,
+                teaching_plan_path=teaching_plan_path,
+                project_dir=project_dir,
+                generation_mode=generation_mode,
+                resume=resume,
+                section_ids=section_ids,
+                parallel_sections=parallel_sections,
+                max_parallel_workers=max_parallel_workers,
+            )
+        except Exception as exc:  # noqa: BLE001
+            # Record a failed sentinel so ``status`` can report it. The
+            # sentinel status="failed" means the next run will re-execute.
+            write_sentinel(
+                project_dir,
+                "chapter",
+                inputs_hash=inputs_hash,
+                status="failed",
+                started_at=started,
+                ended_at=time.time(),
+                errors=[repr(exc)],
+            )
+            raise
+
+        # 5) Write the sentinel iff the report claims success AND the outputs
+        #    are actually on disk. Anything else = failed sentinel.
+        outputs_present = all(p.exists() for p in outputs.values())
+        if bool(report.get("success")) and outputs_present:
+            write_sentinel(
+                project_dir,
+                "chapter",
+                inputs_hash=inputs_hash,
+                status="completed",
+                started_at=started,
+                ended_at=time.time(),
+                outputs={k: str(v) for k, v in outputs.items()},
+                warnings=list(report.get("blockers") or []),
+            )
+        else:
+            write_sentinel(
+                project_dir,
+                "chapter",
+                inputs_hash=inputs_hash,
+                status="failed",
+                started_at=started,
+                ended_at=time.time(),
+                errors=list(report.get("blockers") or []) or ["outputs missing on disk"],
+            )
+
+        report["inputs_hash"] = inputs_hash
+        return report
+
+
+def get_pipeline_status(project_dir: Path) -> dict[str, Any]:
+    """Return a compact status snapshot for the ``status`` CLI.
+
+    Includes each stage sentinel, plus lock state if a run is in progress.
+    Kept import-free of Backlot checkpoint validation so a stale project
+    with a broken schema can still be inspected.
+    """
+    from lib.pipeline_state import LOCK_FILENAME, LockInfo, list_stage_sentinels  # local
+
+    project_dir = Path(project_dir)
+    stages = list_stage_sentinels(project_dir)
+
+    lock_path = project_dir / LOCK_FILENAME
+    lock: dict[str, Any] | None = None
+    if lock_path.is_file():
+        try:
+            data = json.loads(lock_path.read_text(encoding="utf-8"))
+            lock = {
+                "pid": data.get("pid"),
+                "host": data.get("host"),
+                "acquired_at": data.get("acquired_at"),
+                "stage_hint": data.get("stage_hint"),
+            }
+        except (json.JSONDecodeError, OSError):
+            lock = {"error": "unreadable"}
+
+    outputs = _chapter_outputs(project_dir)
+    return {
+        "project_dir": str(project_dir),
+        "known_stages": list(EDUCATIONAL_CHAPTER_STAGES),
+        "sentinels": stages,
+        "lock": lock,
+        "outputs_present": {k: v.exists() for k, v in outputs.items()},
+    }
+

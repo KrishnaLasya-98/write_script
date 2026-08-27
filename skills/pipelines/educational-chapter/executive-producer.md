@@ -7,17 +7,18 @@ Produce **one** complete chapter video from a selected textbook lesson.
 - Input: one lesson (PDF → textbook_lesson → teaching_plan)
 - Output: `renders/final_chapter.mp4` only
 - Internal sections are intermediate — never user-facing Part 1/Part 2 videos
-- **No target duration** — length emerges from narration/TTS
+- **No target duration** — if the video is long, let it be. Length emerges from narration/TTS
+- **Textbook script is 100%** — Read and Enjoy / story units speak the full extracted `raw_text` (heading strip only). Never paraphrase, oralize, LLM-rewrite, or use `content_summary` as the script
 
-## Models (ModelsLab)
+## Models (ModelsLab / local)
 
 | Stage | Model | Mode |
 |-------|--------|------|
-| Image | `flux-2-dev` | text-to-image |
-| Video | `ltx-2.3` | **image-to-video** (default) |
-| Voice | `qwen-tts` | locked `init_audio` for whole chapter |
+| Image | `qwen` | text-to-image + I2I continuity from cast sheets |
+| Video | `wan2.2` | **image-to-video** (default; LTX only as wallet fallback) |
+| Voice | local Piper (`en_US-lessac-medium`) | primary; ModelsLab TTS opt-in via `EDUCATIONAL_TTS_PROVIDER=modelslab` |
 
-T2V only when a still is unnecessary. Educational text/quiz often uses still+hold.
+Audio-led short beats (~2–5s). T2V only when a still is unnecessary. Educational text/quiz often uses still+hold.
 
 ## Tool
 
@@ -34,8 +35,9 @@ generate_chapter
 
 | Stage | What happens | Board shows |
 |-------|----------------|-------------|
-| `source` | `pdf_ingest` → textbook_lesson | PDF / lesson selected |
-| `plan` | `teaching_plan` | Section outline |
+| `research` | `pdf_ingest` → textbook_lesson | PDF / lesson selected |
+| `proposal` | `teaching_plan` | Section outline |
+| `idea` | Grade-band cast lock | Character bible |
 | `script` | Narration packages | Screenplay card |
 | `scene_plan` | Shots as scenes | Empty filmstrip |
 | `assets` | Image → video → TTS per shot | Filmstrip fills live |

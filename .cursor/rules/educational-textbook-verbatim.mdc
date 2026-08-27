@@ -1,0 +1,16 @@
+---
+description: Educational chapter narration must be the full textbook text; never shorten for runtime
+alwaysApply: true
+---
+
+# Educational chapter — textbook script is 100%
+
+For `educational-chapter` (PDF textbook lessons):
+
+- **Read and Enjoy / story units:** narration, captions, and TTS must match the extracted textbook `raw_text` word-for-word (heading strip only). Do not paraphrase, oralize, LLM-rewrite, or summarize.
+- **Length:** there is no target duration. If the chapter is long, ship the long video. Never cut lines to fit a runtime.
+- **Source:** use full component `raw_text`, never `content_summary` teasers.
+- **Do not** set `target_duration_*` on generate_chapter / teaching_plan / storyboard.
+
+Wrong: shorten the passage so Wan clips stay under N minutes.
+Right: speak the whole Read and Enjoy; duration follows TTS.

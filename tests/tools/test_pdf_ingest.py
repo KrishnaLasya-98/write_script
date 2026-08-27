@@ -127,6 +127,36 @@ def test_pipeline_lesson_12(ingest):
         assert required in labels
 
 
+def test_pipeline_lesson_9_visual_unit_order(pdf_path):
+    """Unit titles in this book are drawn above the body but emitted last in
+    the PDF text stream. Ingest must follow visual order so Warm Up / Speaking
+    / Grammar do not swallow the next page.
+    """
+    result = ingest_textbook_pdf(
+        pdf_path, grade="4", subject="English", lesson_number=9
+    )
+    art = result.artifact
+    assert art["lesson"]["lesson_number"] == 9
+    assert "dream" in art["lesson"]["title"].lower()
+    by_id = {c["id"]: c for c in art["components"]}
+    warm = by_id["warm_up"]["raw_text"]
+    enjoy = by_id["read_and_enjoy"]["raw_text"]
+    speaking = by_id["speaking"]["raw_text"]
+    grammar = by_id["grammar"]["raw_text"]
+    listening = by_id["listening"]["raw_text"]
+    life = by_id["life_skills"]["raw_text"]
+    assess = by_id["self_assessment"]["raw_text"]
+    assert "Hopes & Dreams" in warm
+    assert "I want to" in warm
+    assert "To serve my country" in enjoy
+    assert "Instruct your sister" in speaking
+    assert "The pirates walk" not in speaking
+    assert "The pirates walk" in grammar
+    assert "Listen to a passage" in listening
+    assert "time management" in life.lower()
+    assert "Now I can" in assess
+
+
 def test_lessons_7_and_12(ingest):
     nums = {L["lesson_number"] for L in ingest.artifact["textbook_structure"]["lessons"]}
     assert 7 in nums and 12 in nums

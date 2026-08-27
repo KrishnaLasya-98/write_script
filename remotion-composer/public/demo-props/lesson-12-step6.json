@@ -1,0 +1,690 @@
+{
+  "renderer_family": "educational-chapter",
+  "title": "Lesson 12 — The Secret Tunnel Under the School",
+  "fps": 30,
+  "width": 1280,
+  "height": 720,
+  "theme": "clean-professional",
+  "timing_model": "audio_led",
+  "caption_channel": "closed_caption",
+  "educational_text_channel": "overlay_separate",
+  "learnerTextRenderer": "remotion_deterministic",
+  "learnerTextPolicy": "All learner-facing text must be rendered by Remotion/Hyperframes or another deterministic renderer; generative image/video models must never be trusted to render educational text, titles, subtitles, equations, questions, answers, labels, or captions.",
+  "generativeMediaRendersText": false,
+  "useTransitionSeries": true,
+  "total_duration_seconds": 28,
+  "shots": [
+    {
+      "id": "s01_story",
+      "sectionId": "story",
+      "visualType": "STORY_ANIMATION",
+      "startSeconds": 0,
+      "durationSeconds": 4,
+      "cameraMotion": "parallax",
+      "transitionIn": "none",
+      "transitionDurationSeconds": 0,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "lesson_card",
+        "heading": "Opening",
+        "body": "Ravi found a loose tile under the school."
+      },
+      "animationPlan": {
+        "domain": "story_english",
+        "mode": "story_motion",
+        "storyBeat": "establish",
+        "cameraMotion": "parallax",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.8,
+            "type": "keyword_pop",
+            "payload": {
+              "word": "Ravi"
+            }
+          },
+          {
+            "atSeconds": 1.6,
+            "type": "keyword_pop",
+            "payload": {
+              "word": "tunnel"
+            }
+          },
+          {
+            "atSeconds": 2.4,
+            "type": "object_interact",
+            "payload": {
+              "beat": "action"
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "lesson_card",
+          "heading": "Opening",
+          "body": "Ravi found a loose tile under the school."
+        },
+        "continuity": {
+          "characters": [
+            "CHAR_RAVI"
+          ],
+          "location": "LOC_SCHOOL",
+          "styleKey": "English|LOC_SCHOOL|CHAR_RAVI"
+        },
+        "remotionCutType": "anime_scene",
+        "remotionOverlayType": "section_title"
+      },
+      "narrationEvents": [
+        {
+          "atSeconds": 0.1,
+          "type": "reveal_overlay"
+        },
+        {
+          "atSeconds": 0.8,
+          "type": "keyword_pop",
+          "payload": {
+            "word": "Ravi"
+          }
+        }
+      ]
+    },
+    {
+      "id": "s02_vocab",
+      "sectionId": "vocab",
+      "visualType": "EDUCATIONAL_TEXT",
+      "startSeconds": 4,
+      "durationSeconds": 4,
+      "cameraMotion": "static",
+      "transitionIn": "fade",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "vocab_reveal",
+        "word": "TUNNEL",
+        "pronunciation": "tun-nel",
+        "definition": "A passage under the ground.",
+        "example": "They crawled into the tunnel."
+      },
+      "animationPlan": {
+        "domain": "vocabulary",
+        "mode": "vocab_reveal",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.4,
+            "type": "diagram_step",
+            "payload": {
+              "phase": "word"
+            }
+          },
+          {
+            "atSeconds": 1.0,
+            "type": "diagram_step",
+            "payload": {
+              "phase": "pronunciation"
+            }
+          },
+          {
+            "atSeconds": 1.8,
+            "type": "diagram_step",
+            "payload": {
+              "phase": "meaning"
+            }
+          },
+          {
+            "atSeconds": 2.6,
+            "type": "diagram_step",
+            "payload": {
+              "phase": "example"
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "vocab_reveal",
+          "word": "TUNNEL",
+          "pronunciation": "tun-nel",
+          "definition": "A passage under the ground.",
+          "example": "They crawled into the tunnel."
+        },
+        "remotionCutType": "stat_card",
+        "remotionOverlayType": "callout"
+      },
+      "narrationEvents": []
+    },
+    {
+      "id": "s03_grammar",
+      "sectionId": "grammar",
+      "visualType": "TABLE",
+      "startSeconds": 8,
+      "durationSeconds": 4,
+      "cameraMotion": "static",
+      "transitionIn": "fade",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "grammar_build",
+        "rule": "Comparatives",
+        "tokens": [
+          "tall",
+          "+",
+          "er",
+          "=",
+          "taller"
+        ],
+        "examples": [
+          "tall + er = taller",
+          "taller than the wall"
+        ]
+      },
+      "animationPlan": {
+        "domain": "grammar",
+        "mode": "grammar_build",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.5,
+            "type": "sentence_transform",
+            "payload": {
+              "token": "tall",
+              "index": 0
+            }
+          },
+          {
+            "atSeconds": 1.0,
+            "type": "sentence_transform",
+            "payload": {
+              "token": "+",
+              "index": 1
+            }
+          },
+          {
+            "atSeconds": 1.5,
+            "type": "sentence_transform",
+            "payload": {
+              "token": "er",
+              "index": 2
+            }
+          },
+          {
+            "atSeconds": 2.0,
+            "type": "sentence_transform",
+            "payload": {
+              "token": "=",
+              "index": 3
+            }
+          },
+          {
+            "atSeconds": 2.5,
+            "type": "sentence_transform",
+            "payload": {
+              "token": "taller",
+              "index": 4
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "grammar_build",
+          "rule": "Comparatives",
+          "tokens": [
+            "tall",
+            "+",
+            "er",
+            "=",
+            "taller"
+          ],
+          "examples": [
+            "tall + er = taller",
+            "taller than the wall"
+          ]
+        },
+        "remotionCutType": "callout",
+        "remotionOverlayType": "section_title"
+      },
+      "narrationEvents": []
+    },
+    {
+      "id": "s04_math",
+      "sectionId": "math",
+      "visualType": "MOTION_GRAPHIC",
+      "startSeconds": 12,
+      "durationSeconds": 4,
+      "cameraMotion": "static",
+      "transitionIn": "slide",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "math_steps",
+        "title": "Add fractions",
+        "visual": "fraction",
+        "steps": [
+          {
+            "label": "Step 1",
+            "expression": "1/2"
+          },
+          {
+            "label": "Step 2",
+            "expression": "1/2 + 1/4"
+          },
+          {
+            "label": "Step 3",
+            "expression": "= 3/4"
+          }
+        ]
+      },
+      "animationPlan": {
+        "domain": "mathematics",
+        "mode": "math_steps",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.6,
+            "type": "diagram_step",
+            "payload": {
+              "step": 0
+            }
+          },
+          {
+            "atSeconds": 1.4,
+            "type": "diagram_step",
+            "payload": {
+              "step": 1
+            }
+          },
+          {
+            "atSeconds": 1.6,
+            "type": "fraction_split",
+            "payload": {
+              "step": 1
+            }
+          },
+          {
+            "atSeconds": 2.4,
+            "type": "diagram_step",
+            "payload": {
+              "step": 2
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "math_steps",
+          "title": "Add fractions",
+          "visual": "fraction",
+          "steps": [
+            {
+              "label": "Step 1",
+              "expression": "1/2"
+            },
+            {
+              "label": "Step 2",
+              "expression": "1/2 + 1/4"
+            },
+            {
+              "label": "Step 3",
+              "expression": "= 3/4"
+            }
+          ]
+        },
+        "remotionCutType": "progress_bar",
+        "remotionOverlayType": "callout"
+      },
+      "narrationEvents": []
+    },
+    {
+      "id": "s05_gk",
+      "sectionId": "gk",
+      "visualType": "QUIZ",
+      "startSeconds": 16,
+      "durationSeconds": 5,
+      "cameraMotion": "static",
+      "transitionIn": "fade",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "gk_mcq",
+        "question": "What did Ravi find under the tile?",
+        "choices": [
+          "A key",
+          "A tunnel",
+          "A book",
+          "A bell"
+        ],
+        "answer": "B",
+        "explanation": "A dark tunnel led under the school."
+      },
+      "animationPlan": {
+        "domain": "gk",
+        "mode": "gk_flow",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.9,
+            "type": "choice_reveal",
+            "payload": {
+              "phase": "clue"
+            }
+          },
+          {
+            "atSeconds": 2.0,
+            "type": "thinking_pause",
+            "payload": {}
+          },
+          {
+            "atSeconds": 3.2,
+            "type": "answer_reveal",
+            "payload": {}
+          },
+          {
+            "atSeconds": 4.0,
+            "type": "emphasize",
+            "payload": {
+              "phase": "explain"
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "gk_mcq",
+          "question": "What did Ravi find under the tile?",
+          "choices": [
+            "A key",
+            "A tunnel",
+            "A book",
+            "A bell"
+          ],
+          "answer": "B",
+          "explanation": "A dark tunnel led under the school."
+        },
+        "remotionCutType": "callout",
+        "remotionOverlayType": "section_title"
+      },
+      "narrationEvents": []
+    },
+    {
+      "id": "s06_science",
+      "sectionId": "evs",
+      "visualType": "DIAGRAM",
+      "startSeconds": 21,
+      "durationSeconds": 3.5,
+      "cameraMotion": "ken-burns",
+      "transitionIn": "fade",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "process_diagram",
+        "title": "Exploring safely",
+        "steps": [
+          {
+            "id": "s1",
+            "label": "Look"
+          },
+          {
+            "id": "s2",
+            "label": "Listen"
+          },
+          {
+            "id": "s3",
+            "label": "Move carefully"
+          }
+        ]
+      },
+      "animationPlan": {
+        "domain": "science_evs",
+        "mode": "process_diagram",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.5,
+            "type": "diagram_step",
+            "payload": {
+              "step": 0
+            }
+          },
+          {
+            "atSeconds": 1.2,
+            "type": "arrow_show",
+            "payload": {
+              "from": 0,
+              "to": 1
+            }
+          },
+          {
+            "atSeconds": 1.3,
+            "type": "diagram_step",
+            "payload": {
+              "step": 1
+            }
+          },
+          {
+            "atSeconds": 2.0,
+            "type": "arrow_show",
+            "payload": {
+              "from": 1,
+              "to": 2
+            }
+          },
+          {
+            "atSeconds": 2.1,
+            "type": "diagram_step",
+            "payload": {
+              "step": 2
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "process_diagram",
+          "title": "Exploring safely",
+          "steps": [
+            {
+              "id": "s1",
+              "label": "Look"
+            },
+            {
+              "id": "s2",
+              "label": "Listen"
+            },
+            {
+              "id": "s3",
+              "label": "Move carefully"
+            }
+          ]
+        },
+        "remotionCutType": "progress_bar",
+        "remotionOverlayType": "callout"
+      },
+      "narrationEvents": []
+    },
+    {
+      "id": "s07_social",
+      "sectionId": "social",
+      "visualType": "EDUCATIONAL_TEXT",
+      "startSeconds": 24.5,
+      "durationSeconds": 3.5,
+      "cameraMotion": "static",
+      "transitionIn": "fade",
+      "transitionDurationSeconds": 0.25,
+      "learnerTextRenderer": "remotion_deterministic",
+      "generativeMediaRendersText": false,
+      "eduOverlay": {
+        "kind": "map_highlight",
+        "place": "School Yard",
+        "fact": "The tunnel entrance was near the old classroom wing."
+      },
+      "animationPlan": {
+        "domain": "social_science",
+        "mode": "map_timeline",
+        "learnerTextRenderer": "remotion_deterministic",
+        "generativeMediaRendersText": false,
+        "events": [
+          {
+            "atSeconds": 0.1,
+            "type": "reveal_overlay",
+            "payload": {}
+          },
+          {
+            "atSeconds": 0.8,
+            "type": "map_pin",
+            "payload": {
+              "index": 0,
+              "label": "School Yard"
+            }
+          }
+        ],
+        "overlay": {
+          "kind": "map_highlight",
+          "place": "School Yard",
+          "fact": "The tunnel entrance was near the old classroom wing."
+        },
+        "remotionCutType": "callout",
+        "remotionOverlayType": "stat_reveal"
+      },
+      "narrationEvents": []
+    }
+  ],
+  "captions": [
+    {
+      "word": "Ravi",
+      "startMs": 200,
+      "endMs": 500
+    },
+    {
+      "word": "found",
+      "startMs": 520,
+      "endMs": 800
+    },
+    {
+      "word": "a",
+      "startMs": 820,
+      "endMs": 900
+    },
+    {
+      "word": "loose",
+      "startMs": 920,
+      "endMs": 1200
+    },
+    {
+      "word": "tile",
+      "startMs": 1220,
+      "endMs": 1600
+    },
+    {
+      "word": "Tunnel",
+      "startMs": 4500,
+      "endMs": 5200
+    },
+    {
+      "word": "means",
+      "startMs": 5400,
+      "endMs": 5800
+    },
+    {
+      "word": "passage",
+      "startMs": 6000,
+      "endMs": 6800
+    },
+    {
+      "word": "Taller",
+      "startMs": 9000,
+      "endMs": 9600
+    },
+    {
+      "word": "than",
+      "startMs": 9700,
+      "endMs": 10000
+    },
+    {
+      "word": "Half",
+      "startMs": 13000,
+      "endMs": 13500
+    },
+    {
+      "word": "plus",
+      "startMs": 13600,
+      "endMs": 14000
+    },
+    {
+      "word": "quarter",
+      "startMs": 14100,
+      "endMs": 14800
+    },
+    {
+      "word": "What",
+      "startMs": 16500,
+      "endMs": 16800
+    },
+    {
+      "word": "did",
+      "startMs": 16900,
+      "endMs": 17100
+    },
+    {
+      "word": "Ravi",
+      "startMs": 17200,
+      "endMs": 17600
+    },
+    {
+      "word": "find",
+      "startMs": 17700,
+      "endMs": 18200
+    },
+    {
+      "word": "Look",
+      "startMs": 21500,
+      "endMs": 22000
+    },
+    {
+      "word": "Listen",
+      "startMs": 22500,
+      "endMs": 23200
+    },
+    {
+      "word": "School",
+      "startMs": 25000,
+      "endMs": 25500
+    },
+    {
+      "word": "Yard",
+      "startMs": 25600,
+      "endMs": 26200
+    }
+  ]
+}

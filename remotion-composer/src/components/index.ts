@@ -13,7 +13,18 @@ export { AnimeScene } from "./AnimeScene";
 export { TerminalScene } from "./TerminalScene";
 export { ScreenshotScene } from "./ScreenshotScene";
 export { ProviderChip } from "./ProviderChip";
+export {
+  SubjectEduLayer,
+  VocabReveal,
+  GrammarBoard,
+  MathBoard,
+  ProcessDiagram,
+  MapTimeline,
+  GkFlow,
+  StoryBeatChrome,
+} from "./edu/SubjectEduLayer";
 export type { ParticleType } from "./ParticleOverlay";
 export type { CameraMotion, AnimeSceneProps } from "./AnimeScene";
 export type { TerminalStep } from "./TerminalScene";
 export type { ScreenshotStep, Region, Point } from "./ScreenshotScene";
+export type { AnimationPlan, EduEvent } from "./edu/SubjectEduLayer";

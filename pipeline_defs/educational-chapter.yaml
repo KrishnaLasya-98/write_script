@@ -4,7 +4,8 @@ description: >
   Textbook lesson → teaching plan → script/scene plan → assets (image/video/TTS)
   → compose → one final chapter video. Uses the same Backlot stage rail as other
   OpenMontage pipelines (script / scene_plan / assets / compose).
-  No target duration. No Part 1/Part 2 user-facing deliverables.
+  No target duration (long videos are allowed). No Part 1/Part 2 user-facing
+  deliverables. Read and Enjoy / story narration is the full textbook text.
 category: generated
 stability: beta
 
@@ -30,7 +31,7 @@ orchestration:
   max_wall_time_minutes: 480
 
 stages:
-  - name: source
+  - name: research
     skill: pipelines/educational-chapter/executive-producer
     produces:
       - textbook_lesson
@@ -41,7 +42,7 @@ stages:
     success_criteria:
       - Schema-valid textbook_lesson for the selected lesson
 
-  - name: plan
+  - name: proposal
     skill: pipelines/educational-chapter/executive-producer
     produces:
       - teaching_plan
@@ -53,6 +54,17 @@ stages:
       - teaching_plan sections cover lesson components
       - no target_duration inputs
 
+  - name: idea
+    skill: pipelines/educational-chapter/executive-producer
+    produces:
+      - lesson_cast
+    tools_available:
+      - generate_chapter
+    checkpoint_required: false
+    human_approval_default: false
+    success_criteria:
+      - Character bible ages match Grade band (Devotee under 20, no facial hair)
+
   - name: script
     skill: pipelines/educational-chapter/executive-producer
     produces:
@@ -63,7 +75,8 @@ stages:
     human_approval_default: false
     success_criteria:
       - Script sections cover every teaching-plan section
-      - Narration text is source-grounded
+      - Narration is the full textbook unit text (not a teaser or paraphrase)
+      - Story / Read and Enjoy TTS matches extracted raw_text (heading strip only)
 
   - name: scene_plan
     skill: pipelines/educational-chapter/executive-producer
@@ -76,6 +89,7 @@ stages:
     success_criteria:
       - Every shot is a scene with timing
       - Filmstrip-ready scene ids for Backlot
+      - Story shots prefer 2-5s audio-led beats
 
   - name: assets
     skill: pipelines/educational-chapter/executive-producer
@@ -90,10 +104,11 @@ stages:
     checkpoint_required: true
     human_approval_default: false
     review_focus:
-      - Image (flux-2-dev + cast-sheet I2I), video (ltx-2.3 I2V; ken_burns if wallet down)
-      - TTS: local Piper primary (EDUCATIONAL_TTS_PROVIDER=modelslab to opt into qwen)
-      - Captions from script SRT only — never Flux text-in-image
+      - Image (qwen T2I/I2I + cast-sheet continuity), video (wan2.2 I2V; ken_burns if wallet down)
+      - TTS local Piper primary (EDUCATIONAL_TTS_PROVIDER=modelslab to opt into qwen)
+      - Captions from script SRT only — never AI text-in-image
       - Asset paths appear on Backlot filmstrip as they complete
+      - Audio-led short shots (2-5s) so video does not freeze-pad under long narration
     success_criteria:
       - asset_manifest lists image/video/audio per shot
       - partial_progress updates after each section

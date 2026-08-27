@@ -10,7 +10,7 @@ PROJECT_RESOLUTION = {
     "target_width": 1920,
     "target_height": 1080,
     "aspect_ratio": "16:9",
-    "fps": 24,
+    "fps": 30,
 }
 
 # Native generation sizes for LIVE providers (documented; DRY_RUN fixtures match target).

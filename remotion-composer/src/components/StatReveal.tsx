@@ -5,13 +5,18 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import {
+  readableTextOn,
+  titleTextShadow,
+} from "../lib/colorContrast";
 
 interface StatRevealProps {
   stat: string;
   label?: string;
   accentColor?: string;
-  /** Label color. Defaults to near-white; pass the theme's textColor on light themes. */
+  /** Label color — auto-corrected against `backgroundColor` when contrast fails. */
   textColor?: string;
+  backgroundColor?: string;
   position?: "center" | "bottom-right" | "right";
 }
 
@@ -20,12 +25,14 @@ export const StatReveal: React.FC<StatRevealProps> = ({
   label,
   accentColor = "#A78BFA",
   textColor = "#F8FAFC",
+  backgroundColor = "#0F172A",
   position = "bottom-right",
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
+  const resolvedLabel = readableTextOn(backgroundColor, textColor);
+  const shadow = titleTextShadow(backgroundColor);
 
-  // Bouncy entrance
   const scale = spring({
     frame,
     fps,
@@ -40,7 +47,6 @@ export const StatReveal: React.FC<StatRevealProps> = ({
     config: { damping: 20, stiffness: 60 },
   });
 
-  // Exit
   const exitStart = durationInFrames - 12;
   const fadeOut = interpolate(frame, [exitStart, durationInFrames], [1, 0], {
     extrapolateLeft: "clamp",
@@ -82,7 +88,7 @@ export const StatReveal: React.FC<StatRevealProps> = ({
             style={{
               fontSize: 22,
               fontWeight: 500,
-              color: textColor,
+              color: resolvedLabel,
               fontFamily: "Space Grotesk, Inter, system-ui, sans-serif",
               marginTop: 8,
               opacity: spring({
@@ -90,7 +96,7 @@ export const StatReveal: React.FC<StatRevealProps> = ({
                 fps,
                 config: { damping: 20 },
               }),
-              textShadow: "0 2px 8px rgba(0,0,0,0.6)",
+              textShadow: shadow,
             }}
           >
             {label}

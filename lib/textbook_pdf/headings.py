@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from lib.textbook_pdf.catalogs import TYPE_ALIASES, merge_catalogs
-from lib.textbook_pdf.extractor import NormalizedPage, PdfDocument, TextLine
+from lib.textbook_pdf.extractor import NormalizedPage, PdfDocument, TextLine, sort_lines_visual
 
 
 _ENUM_PREFIX_RE = re.compile(r"^[IVXLC]+\.\s+", re.IGNORECASE)
@@ -74,11 +74,10 @@ def _looks_like_heading_text(text: str) -> bool:
         return False
     if _TOC_UNIT_RE.match(s):
         return False
-    # Reject long prose-like lines
+    if _SENTENCE_RE.search(s):
+        return False
     words = s.split()
     if len(words) > 8:
-        return False
-    if _SENTENCE_RE.search(s) and len(words) > 4:
         return False
     # Prefer Title Case / short labels; allow all-caps headings
     letters = [c for c in s if c.isalpha()]
@@ -130,6 +129,10 @@ _DISCOVERY_BLOCKLIST = frozenset(
         "the poem",
         "the drive",
         "the gist",
+        "read these sentences",
+        "work in pairs",
+        "look at this table",
+        "complete these sentences",
     }
 )
 
@@ -239,11 +242,13 @@ def find_heading_hits(
         if not page:
             continue
 
-        structured = page.lines or [
+        structured = list(page.lines) or [
             TextLine(text=ln.strip())
             for ln in page.text_for_structure.splitlines()
             if ln.strip()
         ]
+        if page.lines:
+            structured = sort_lines_visual(structured)
         median = page.median_font_size
 
         for line in structured:

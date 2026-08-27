@@ -28,6 +28,7 @@ from lib.textbook_pdf.embeddings import ChunkEmbeddingIndex, build_chunk_index
 from lib.textbook_pdf.extractor import PdfDocument, get_extractor
 from lib.textbook_pdf.select import select_lesson
 from lib.textbook_pdf.structure import DetectedLesson, TextbookStructure, detect_textbook_structure
+from lib.textbook_pdf.visual_inspection import inspect_visual_pages
 
 
 @dataclass
@@ -41,6 +42,7 @@ class IngestResult:
     selection: dict
     artifact: dict[str, Any]
     embeddings_used: bool = False
+    visual_data: Optional[dict] = None
     notes: list[str] = field(default_factory=list)
 
 
@@ -58,6 +60,11 @@ def ingest_textbook_pdf(
     chunk_strategy: Optional[str] = None,
     use_embeddings: Optional[bool] = None,
     embedding_backend: str = "hashing",
+    enable_visual_inspection: bool = True,
+    force_visual_inspection: bool = False,
+    vlm_backend: str = "gpt4o",
+    visual_budget_limit: Optional[int] = None,
+    visual_cache_dir: Optional[Path] = None,
 ) -> IngestResult:
     """Run the full analyze → chunk → (embed) → structure → select pipeline."""
     notes: list[str] = []
@@ -120,6 +127,31 @@ def ingest_textbook_pdf(
         embedding_index=embedding_index,
     )
 
+    # 6.5) Selective VLM inspection for visual content (diagrams, tables, etc.)
+    visual_data: Optional[dict] = None
+    if enable_visual_inspection:
+        should_inspect = (
+            force_visual_inspection
+            or getattr(analysis, "recommended_visual_inspection", False)
+            or _should_inspect_lesson(selected, analysis)
+        )
+        
+        if should_inspect:
+            visual_data = inspect_visual_pages(
+                document=document,
+                structure=structure,
+                selected_lesson=selected,
+                vlm_backend=vlm_backend,
+                budget_limit=visual_budget_limit,
+                cache_dir=visual_cache_dir,
+            )
+            
+            if visual_data:
+                notes.append(
+                    f"Visual inspection: {len(visual_data)} pages inspected "
+                    f"(backend={vlm_backend})"
+                )
+
     # 7) Artifact
     artifact = build_textbook_lesson_artifact(
         document,
@@ -131,6 +163,7 @@ def ingest_textbook_pdf(
         analysis=analysis,
         chunks=chunks,
         embeddings_used=embeddings_used,
+        visual_data=visual_data,
         pipeline_notes=notes,
     )
 
@@ -144,5 +177,31 @@ def ingest_textbook_pdf(
         selection=selection,
         artifact=artifact,
         embeddings_used=embeddings_used,
+        visual_data=visual_data,
         notes=notes,
     )
+
+
+def _should_inspect_lesson(lesson: DetectedLesson, analysis: PdfFormatAnalysis) -> bool:
+    """Determine if lesson needs visual inspection.
+    
+    Args:
+        lesson: Selected lesson
+        analysis: PDF format analysis
+    
+    Returns:
+        True if visual inspection recommended
+    """
+    # Check if lesson has visual-heavy components
+    components = lesson.components or []
+    visual_components = {"diagram", "table", "map", "timeline", "illustration", "chart", "graph"}
+
+    for component in components:
+        ctype = str(getattr(component, "type", "") or "").lower()
+        if ctype in visual_components:
+            return True
+
+    if getattr(analysis, "image_heavy_ratio", 0) >= 0.4:
+        return True
+
+    return False

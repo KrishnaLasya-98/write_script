@@ -257,8 +257,13 @@ If the folder has tracks, the proposal and asset stages should present them as o
 | `avatar-spokesperson` | Presenter-led avatar or lip-sync videos | production |
 | `localization-dub` | Subtitle, dub, and translated variants | beta |
 | `framework-smoke` | Test: minimal 2-stage smoke test | test |
+| `educational-chapter` | One textbook lesson → one chapter video | beta |
 
 > **Beta pipelines** have not been fully audited. They work, but expect rough edges. Mention this when the user selects one.
+
+### Educational chapter — textbook script (binding)
+
+For `educational-chapter`, **Read and Enjoy / story units must match the extracted textbook text 100%**. Do not shorten, paraphrase, or rewrite for runtime. There is no target duration: if the video is long, ship the long video. Use full component `raw_text`, never `content_summary` teasers. See `.cursor/rules/educational-textbook-verbatim.mdc` and `skills/pipelines/educational-chapter/executive-producer.md`.
 
 ## Mandatory Preflight
 
@@ -714,6 +719,7 @@ The `.agents/skills/` directory is large. When you're not coming in through a to
 - Do not tell a restricted shared-installation user to add credentials manually, create a `.env`, or export a key. Surface the unavailable provider as an administrator setup request and continue only with centrally provisioned capabilities.
 - Before offering a direct vendor credential, check the registry for an available wrapper through an already configured provider (for example, a partner model hosted by fal.ai).
 - Do not begin asset generation before user approval on the production plan.
+- Do not shorten or paraphrase textbook Read and Enjoy / story narration to fit a runtime. Educational-chapter length follows the full extracted lesson text.
 - Do not hide degraded paths. Record substitutions and blocked options explicitly.
 - Do not present a single unavailable tool in isolation. Always show the full capability picture: "X of Y providers configured for this capability."
 - Do not skip the Provider Menu at preflight. The user must see what they have AND what they could unlock.

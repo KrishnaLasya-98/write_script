@@ -169,15 +169,39 @@ def rewrite_for_tts(
         if spoken != original:
             reasons.append("title_clean")
 
+    # Read and Enjoy / story: speak the textbook line as written (whitespace only).
+    if _is_story_section(section_title) and not is_title:
+        spoken = re.sub(r"\s+", " ", spoken).strip()
+        spoken = re.sub(r"\s+,", ",", spoken)
+        did = spoken != original
+        result = {
+            "spoken": spoken or original,
+            "original": original,
+            "did_rewrite": did,
+            "reasons": reasons + (["whitespace"] if did else []),
+            "section_title": section_title,
+            "is_title": is_title,
+            "grammar_section": False,
+        }
+        if log:
+            _agent_log(
+                "B",
+                "spoken_text.py:rewrite_for_tts",
+                "story TTS verbatim (no oralize)",
+                {
+                    "original": original[:400],
+                    "spoken": spoken[:400],
+                    "did_rewrite": did,
+                    "section_title": section_title,
+                },
+            )
+        return result
+
     g_out, g_reasons = _expand_grammar_formulas(spoken)
     spoken, reasons = g_out, reasons + g_reasons
 
     p_out, p_reasons = _pronounce_hard_words(spoken)
     spoken, reasons = p_out, reasons + p_reasons
-
-    if _is_story_section(section_title) and not is_title:
-        s_out, s_reasons = _oralize_story(spoken)
-        spoken, reasons = s_out, reasons + s_reasons
 
     spoken = re.sub(r"\s+", " ", spoken).strip()
     spoken = re.sub(r"\s+,", ",", spoken)
@@ -381,7 +405,11 @@ def prepare_spoken_line(
     3. Rule rewrite again so +er / names cannot slip through
     """
     if use_llm is None:
-        use_llm = _llm_enabled()
+        # Never LLM-rewrite textbook story / Read and Enjoy.
+        if _is_story_section(section_title) and not is_title:
+            use_llm = False
+        else:
+            use_llm = _llm_enabled()
 
     rules = rewrite_for_tts(
         text, section_title=section_title, is_title=is_title, log=True

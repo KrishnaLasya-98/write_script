@@ -728,7 +728,7 @@ def group_into_sections(
                 "content_priority": priority,
                 "status": "pending",
                 "narrative_beat": narrative_beat,
-                "content_summary": summary or texts[0][:240].replace("\n", " "),
+                "content_summary": summary or texts[0].replace("\n", " "),
                 "rationale": rationale,
             }
         )
@@ -749,7 +749,7 @@ def group_into_sections(
             texts=[a["_text"] for a in warm],
             parts=warm,
             rationale="Opening activation before guided reading.",
-            summary=warm[0]["_text"][:240],
+            summary=warm[0]["_text"],
         )
 
     # Story / reading — split long content
@@ -769,12 +769,13 @@ def group_into_sections(
                 parts=[a],
                 rationale="Core reading content taught as one passage.",
                 narrative_beat=beats[0]["beat"],
-                summary=beats[0]["text"][:240],
+                summary=beats[0]["text"],
             )
         else:
             for bi, beat in enumerate(beats, start=1):
                 add_section(
-                    title=f"Story — Part {bi}: {beat['beat']}",
+                    # Internal metadata only — viewer titles come from display_titles policy
+                    title=f"Story — Part {bi}",
                     cids=[a["component_id"]],
                     approach=a["recommended_teaching_approach"],
                     visuals=a["recommended_visual_strategies"],
@@ -783,7 +784,7 @@ def group_into_sections(
                     parts=[a],
                     rationale="Long passage split into narrative teaching beats.",
                     narrative_beat=beat["beat"],
-                    summary=beat["text"][:240],
+                    summary=beat["text"],
                 )
 
     # Glossary + vocabulary merge when both present
@@ -930,7 +931,7 @@ def build_teaching_plan(
                     "content_priority": a["content_priority"],
                     "status": "pending",
                     "narrative_beat": None,
-                    "content_summary": (a.get("_text") or "")[:240],
+                    "content_summary": (a.get("_text") or ""),
                     "rationale": "Completeness pass — required source component.",
                 }
             )

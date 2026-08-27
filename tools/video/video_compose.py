@@ -734,7 +734,7 @@ class VideoCompose(BaseTool):
     # Each family MUST map to a distinct composition — collapsing defeats visual grammar.
     # Maps renderer_family → Remotion composition ID.
     # Only compositions registered in remotion-composer/src/Root.tsx are valid.
-    # Current compositions: Explainer, CinematicRenderer, TalkingHead
+    # Current compositions: Explainer, CinematicRenderer, TalkingHead, EducationalChapter
     RENDERER_FAMILY_MAP = {
         "explainer-data": "Explainer",
         "explainer-teacher": "Explainer",
@@ -744,6 +744,7 @@ class VideoCompose(BaseTool):
         "screen-demo": "Explainer",
         "presenter": "TalkingHead",
         "animation-first": "Explainer",
+        "educational-chapter": "EducationalChapter",
     }
 
     @classmethod
@@ -896,7 +897,14 @@ class VideoCompose(BaseTool):
         """
 
         staged_by_source: dict[Path, str] = {}
-        media_keys = {"source", "src", "backgroundSrc"}
+        # audioSrc / narrationAudioSrc: EducationalChapter per-shot & bed audio
+        media_keys = {
+            "source",
+            "src",
+            "backgroundSrc",
+            "audioSrc",
+            "narrationAudioSrc",
+        }
 
         def visit(node: Any, parent_key: str | None = None) -> Any:
             if isinstance(node, dict):
@@ -2077,7 +2085,12 @@ class VideoCompose(BaseTool):
             # opaque failure. Pass it through and give the subprocess enough headroom
             # so run_command() does not kill Remotion before its own timeout fires.
             remotion_timeout_ms = inputs.get("remotion_timeout_ms")
-            scene_count = len(props.get("scenes") or props.get("cuts") or [])
+            scene_count = len(
+                props.get("scenes")
+                or props.get("cuts")
+                or props.get("shots")
+                or []
+            )
             subprocess_timeout = max(600, scene_count * 15)
             if remotion_timeout_ms:
                 try:

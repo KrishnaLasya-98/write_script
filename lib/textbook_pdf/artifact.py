@@ -21,6 +21,7 @@ def build_textbook_lesson_artifact(
     analysis: Optional[PdfFormatAnalysis] = None,
     chunks: Optional[list[TextChunk]] = None,
     embeddings_used: bool = False,
+    visual_data: Optional[dict] = None,
     pipeline_notes: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """Assemble a schema-compatible textbook_lesson artifact."""
@@ -69,18 +70,22 @@ def build_textbook_lesson_artifact(
 
     pages_out = []
     for page in lesson_pages:
-        pages_out.append(
-            {
-                "page_number": page.page_number,
-                "char_count": page.char_count,
-                "text_extraction_confidence": page.text_extraction_confidence,
-                "is_image_heavy": page.is_image_heavy,
-                "raw_text": page.raw_text,
-                "page_image_ref": page.page_image_ref,
-                "page_image_path": page.page_image_path,
-                "warnings": list(page.warnings),
-            }
-        )
+        page_dict = {
+            "page_number": page.page_number,
+            "char_count": page.char_count,
+            "text_extraction_confidence": page.text_extraction_confidence,
+            "is_image_heavy": page.is_image_heavy,
+            "raw_text": page.raw_text,
+            "page_image_ref": page.page_image_ref,
+            "page_image_path": page.page_image_path,
+            "warnings": list(page.warnings),
+        }
+        
+        # Add visual inspection data if available for this page
+        if visual_data and page.page_number in visual_data:
+            page_dict["visual_inspection"] = visual_data[page.page_number]
+        
+        pages_out.append(page_dict)
 
     # Lesson-scoped chunks for traceability / later retrieval
     lesson_chunks = []
@@ -167,6 +172,8 @@ def build_textbook_lesson_artifact(
             "pdf_metadata": document.metadata,
             "detection_source": lesson.detection_source,
             "embeddings_used": embeddings_used or structure.embeddings_used,
+            "visual_inspection_enabled": visual_data is not None,
+            "visual_inspection_page_count": len(visual_data) if visual_data else 0,
             "pipeline": [
                 "extract",
                 "analyze",
@@ -174,6 +181,7 @@ def build_textbook_lesson_artifact(
                 "embed_if_needed",
                 "structure",
                 "select",
+                "visual_inspection" if visual_data else None,
             ],
         },
     }

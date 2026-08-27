@@ -20,6 +20,8 @@ class TextLine:
     is_bold: bool = False
     y0: float = 0.0
     y1: float = 0.0
+    x0: float = 0.0
+    x1: float = 0.0
 
 
 @dataclass
@@ -215,7 +217,9 @@ def _extract_lines_from_dict(page_dict: dict) -> tuple[list[TextLine], float]:
                     text=text,
                     font_size=font_size,
                     is_bold=is_bold,
+                    x0=float(bbox[0]),
                     y0=float(bbox[1]),
+                    x1=float(bbox[2]),
                     y1=float(bbox[3]),
                 )
             )
@@ -227,6 +231,29 @@ def _extract_lines_from_dict(page_dict: dict) -> tuple[list[TextLine], float]:
         sizes.sort()
         median = sizes[len(sizes) // 2]
     return lines, median
+
+
+_VISUAL_ROW_TOL = 6.0
+
+
+def sort_lines_visual(
+    lines: list[TextLine], *, y_tol: float = _VISUAL_ROW_TOL
+) -> list[TextLine]:
+    """Reading order: top-to-bottom, then left-to-right on the same row.
+
+    Many textbooks draw unit titles in a separate text frame. PyMuPDF
+    ``get_text('text')`` then emits the title *after* the body, so heading
+    detection treats the footer-positioned label as the start of the next
+    page. Sorting by bbox Y/X restores the printed layout.
+    """
+    if not lines:
+        return []
+    tol = max(1.0, float(y_tol))
+    return sorted(lines, key=lambda ln: (round(ln.y0 / tol), ln.x0, ln.y0, ln.x1))
+
+
+def text_from_lines(lines: list[TextLine]) -> str:
+    return "\n".join(ln.text for ln in lines if (ln.text or "").strip())
 
 
 class BasePdfExtractor(ABC):
@@ -268,9 +295,10 @@ class PyMuPdfExtractor(BasePdfExtractor):
 
         for i in range(doc.page_count):
             page = doc[i]
-            raw = page.get_text("text") or ""
             page_dict = page.get_text("dict") or {}
             lines, median = _extract_lines_from_dict(page_dict)
+            lines = sort_lines_visual(lines)
+            raw = text_from_lines(lines) or (page.get_text("text") or "")
             images = page.get_images(full=True) or []
             has_images = len(images) > 0
             rect = page.rect

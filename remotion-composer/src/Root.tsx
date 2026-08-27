@@ -1,6 +1,11 @@
 import { Composition, CalculateMetadataFunction } from "remotion";
 import { Explainer, ExplainerProps } from "./Explainer";
 import {
+  EducationalChapter,
+  EducationalChapterProps,
+  calculateEducationalChapterMetadata,
+} from "./EducationalChapter";
+import {
   CinematicRenderer,
   calculateCinematicMetadata,
 } from "./CinematicRenderer";
@@ -149,6 +154,24 @@ export const Root: React.FC = () => {
           audio: {},
         }}
         calculateMetadata={calculateMetadata}
+      />
+      <Composition
+        id="EducationalChapter"
+        component={EducationalChapter}
+        durationInFrames={30 * 60}
+        fps={30}
+        width={1920}
+        height={1080}
+        defaultProps={{
+          title: "Educational Chapter",
+          fps: 30,
+          width: 1920,
+          height: 1080,
+          theme: "clean-professional",
+          shots: [],
+          captions: [],
+        } satisfies EducationalChapterProps}
+        calculateMetadata={calculateEducationalChapterMetadata}
       />
       <Composition
         id="CinematicRenderer"

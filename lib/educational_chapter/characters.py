@@ -12,26 +12,74 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from typing import Any
 
 IMAGE_STYLE = (
-    "children's educational storybook illustration, warm natural lighting, "
-    "Indian primary-school setting, soft cinematic color, detailed but age-appropriate, "
+    "polished 2D cinematic character animation for a Grade-4 educational film, "
+    "same design language as the lesson style still: large expressive eyes, "
+    "smooth rounded faces, clean linework, painted environments, "
+    "warm directional window light with soft haze, Indian school children, "
+    "consistent proportions, faces, hairstyles, clothing, age and identity, "
+    "light-blue school shirt, grey shorts or pleated skirt, white socks, black shoes, "
+    "natural poses and meaningful actions, clear emotions, "
     "no watermark, no logo, absolutely no text, no letters, no words, no captions, "
     "no subtitles, no speech bubbles, no signs, no writing of any kind in the frame"
+)
+
+# Appended when a style-reference path is configured (prompt text only — never used as init).
+# The reference is STYLE / character-design / animation-direction only — never copy its scene.
+STYLE_REFERENCE_CLAUSE = (
+    "Match the visual style, character-design language, lighting, and painted storybook "
+    "finish of the educational style bible — do not copy that reference's scene, "
+    "location, props, wardrobe pose, or story moment; adapt characters, place, action, "
+    "and emotion to this textbook shot only."
+)
+
+# Explicit anti-copy for classroom presentation style-bible stills.
+# Never name internal ids in prompts — models paint them as gibberish signs.
+STYLE_SCENE_ANTI_COPY = (
+    "Do not copy the style still's scene: no cave or tunnel classroom, "
+    "no chalkboard reading LOCKED CAST, no forced boy-and-girl pair unless "
+    "this lesson's story names both, no worksheet or labeled cards, "
+    "no duplicate side-by-side portrait pose — "
+    "stage only this lesson's location, story cast, and action."
 )
 
 NEGATIVE = (
     "blurry, distorted faces, extra fingers, text, letters, words, typography, "
     "caption, subtitle, speech bubble, signboard, watermark, logo, handwriting, "
     "readable writing, OCR text, lower-third banner, white caption box, "
+    "worksheet held to camera, name card, labeled diagram prop, "
+    "LOCKED CAST chalkboard, cave classroom copied from style still, "
     "horror, gore, adult content, inconsistent clothing, morphing identity, "
-    "age change, different face, different hairstyle"
+    "age change, different face, different hairstyle, photoreal live-action, "
+    "stiff mannequin pose, dead eyes, empty expression, frozen statue characters, "
+    "reused character from another chapter, "
+    "devotee with mustache, devotee with beard, child with facial hair, "
+    "teen with mustache, adult devotee, 20-year-old devotee"
 )
 
 NO_TEXT_CLAUSE = (
     "Silent picture only: zero text, zero letters, zero numbers, zero captions "
-    "painted into the image — captions are added later in editing."
+    "painted into the image — titles, questions, answers, vocabulary, grammar, "
+    "labels, subtitles and CC are added later by Remotion, never by the image model."
+)
+
+VIDEO_STYLE_CLAUSE = (
+    "polished 2D cinematic animation like a children's lesson clip: "
+    "characters acting the story beat with body motion, facial acting, and "
+    "object interaction first, then light/dust/cloth atmosphere, camera almost "
+    "locked — never a still photograph with only a camera move"
+)
+
+# Style still is prompt-only. Never init_image (that copies the still's scene).
+STYLE_REFERENCE_ENV = "EDUCATIONAL_STYLE_REFERENCE_IMAGE"
+_DEFAULT_STYLE_REF_REL = ("assets", "styles", "grade4_2d_character_style.png")
+_BANNED_STYLE_FILENAMES = (
+    "educational_storybook_primary.png",
+    "educational_storybook_alt_classroom.png",
+    "educational_storybook_host.png",
 )
 
 # Shared educational presenter — only used when the lesson has no story cast.
@@ -39,9 +87,10 @@ HOST_CHARACTER = {
     "id": "CHAR_HOST",
     "name": "Friendly teacher host",
     "canonical_description": (
-        "friendly Indian primary-school teacher in her 30s, neat shoulder-length black hair "
-        "with a side part, warm smile, medium brown skin, simple teal kurta with thin gold "
-        "border, classroom-friendly educational presenter look, always the same face"
+        "LOCKED CAST — Teacher: Indian woman primary-school teacher about 30 years old, "
+        "same 2D cinematic animation language as this lesson's children, neat black hair, "
+        "large warm brown eyes, medium brown skin, simple teal kurta, calm friendly face, "
+        "always the same person — created only for this lesson, never reused from another chapter"
     ),
 }
 
@@ -49,8 +98,8 @@ CLASSROOM_LOCATION = {
     "id": "LOC_CLASSROOM",
     "name": "Classroom",
     "canonical_description": (
-        "bright Grade-4 classroom with chalkboard, desks, and educational posters, "
-        "warm daylight from windows"
+        "bright Grade-4 classroom with chalkboard, wooden desks, and educational posters, "
+        "warm daylight from a window, painted 2D environment, no readable signs or letters"
     ),
 }
 
@@ -60,94 +109,169 @@ def _slug(name: str) -> str:
     return s[:40] or "UNKNOWN"
 
 
-def character_seed(character_id: str) -> int:
-    """Stable seed so portrait sheets regenerate consistently."""
-    digest = hashlib.sha256(character_id.encode("utf-8")).hexdigest()
+def character_seed(character_id: str, lesson_id: str = "") -> int:
+    """Stable per-lesson seed — same id in another chapter must not reuse a face."""
+    digest = hashlib.sha256(f"{lesson_id}::{character_id}".encode("utf-8")).hexdigest()
     return int(digest[:8], 16) % 2_147_483_647
 
 
 def _story_blob(textbook_lesson: dict[str, Any]) -> str:
+    """Story/passage text from THIS textbook_lesson only — never a previous PDF."""
     comps = textbook_lesson.get("components") or []
+    prefer = {
+        "read_and_enjoy",
+        "poem",
+        "warm_up",
+        "story",
+        "passage",
+    }
     parts: list[str] = []
     for c in comps:
         cid = str(c.get("id") or "")
-        if cid in {"read_and_enjoy", "warm_up", "speaking"} or "story" in cid:
+        ctype = str(c.get("type") or "")
+        if cid in prefer or ctype in prefer or "story" in cid or "poem" in cid:
             parts.append(str(c.get("raw_text") or ""))
     if not parts:
-        parts = [str(c.get("raw_text") or "") for c in comps[:3]]
+        parts = [str(c.get("raw_text") or "") for c in comps[:4]]
     return "\n".join(parts)
 
 
+_NAME_STOP = {
+    "the", "and", "for", "with", "from", "this", "that", "they", "then", "when",
+    "what", "where", "which", "there", "their", "lesson", "read", "enjoy",
+    "warm", "glossary", "english", "rockland", "class", "volume", "ability",
+    "grammar", "vocabulary", "pronunciation", "creative", "listening", "life",
+    "self", "assessment", "chapter", "unit", "grade", "school", "monday",
+    "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+    "today", "tomorrow", "should", "could", "would", "after", "before",
+    "under", "hidden", "room", "tunnel", "story", "once", "upon",
+    "dream", "dreams", "unless", "first", "during", "try", "mere",
+    "everyone", "creams", "indicates", "here", "then", "so", "sir",
+    "proverb", "planning", "hard", "work", "patience", "bravery",
+}
+
+_PLACE_NOUNS = (
+    "tunnel", "storeroom", "library", "playground", "classroom", "hermitage",
+    "cottage", "village", "market", "river", "ganges", "ganga", "garden",
+    "cave", "forest", "woods", "kitchen", "courtyard", "temple", "bridge",
+    "harbour", "harbor", "island", "mountain", "farm", "field", "palace",
+    "castle", "workshop", "factory", "station", "hospital", "bakery",
+)
+
+_SPEECH_VERBS = (
+    "said", "asked", "replied", "whispered", "exclaimed", "mouthed",
+    "called", "shouted", "answered", "cried", "told",
+)
+
+
+def _child_lock_description(name: str, gender: str) -> str:
+    hair = "black hair in two braids" if gender == "girl" else "short neat black hair"
+    outfit = (
+        "school uniform light-blue shirt and grey skirt"
+        if gender == "girl"
+        else "school uniform light-blue shirt and grey shorts"
+    )
+    return (
+        f"LOCKED CAST — {name}: Indian Grade-4 {gender} named {name}, about 9 years old, {hair}, "
+        f"warm brown eyes, {outfit}, white socks and black shoes, medium brown skin — "
+        "same 2D animation face and clothes every shot, created only for this lesson"
+    )
+
+
+def _guess_gender(name: str, text: str) -> str:
+    n = name.lower()
+    window = re.findall(rf".{{0,40}}\b{re.escape(name)}\b.{{0,80}}", text, flags=re.I)
+    blob = " ".join(window).lower()
+    if re.search(r"\b(she|her|hers|girl)\b", blob):
+        return "girl"
+    if re.search(r"\b(he|him|his|boy)\b", blob):
+        return "boy"
+    if n.endswith("a") and n not in {"ravi", "arjun", "ram", "krishna"}:
+        return "girl"
+    return "boy"
+
+
 def _detect_roles(text: str) -> list[dict[str, str]]:
-    """Heuristic role detection from Grade 1–5 English story text."""
+    """Cast for THIS lesson's story text — no hardcoded previous-chapter names."""
     t = text.lower()
     roles: list[dict[str, str]] = []
 
     def add(role_key: str, name: str, description: str) -> None:
-        if any(r["role_key"] == role_key for r in roles):
+        if any(r["role_key"] == role_key or r["name"].lower() == name.lower() for r in roles):
             return
         roles.append({"role_key": role_key, "name": name, "description": description})
 
+    # Role *types* only when this PDF uses those words
     if re.search(r"\b(monk|swami|swamiji)\b", t):
         add(
             "swami",
             "Swami",
-            # Locked identity — must not drift shot-to-shot
-            "LOCKED CAST — Swami: elderly Indian monk about 70 years old, bald crown with a thin "
-            "ring of short white hair on the sides, full neatly trimmed white beard and mustache "
-            "(same beard shape every shot), warm crinkled eyes, small red tilak on forehead, "
-            "one small gold hoop earring in left ear, bright saffron-orange robe draped over left "
-            "shoulder, calm gentle smile, medium-dark brown skin — never younger, never clean-shaven, "
-            "never different robe color",
+            "LOCKED CAST — Swami: wise Indian monk about 50 to 55 years old, bald crown with a thin "
+            "ring of short grey-white hair on the sides, full neatly trimmed white beard on the chin "
+            "and cheeks with a smooth clean-shaven upper lip, warm kind eyes, small red tilak on "
+            "forehead, one small gold hoop earring in left ear, bright saffron-orange robe draped "
+            "over left shoulder, calm gentle smile, medium-dark brown skin — never a child, never "
+            "teen, never different robe color",
         )
     if re.search(r"\bdevotee\b", t):
         add(
             "devotee",
             "Devotee",
-            # Locked as young adult WITH thin mustache (not a child, not older man)
-            "LOCKED CAST — Devotee: young adult Indian man about 24 years old, short neat black hair "
-            "with a straight hairline, thin black mustache only (no beard), earnest dark brown eyes, "
-            "small red tilak on forehead, simple plain white short-sleeve kurta, lean build, "
-            "medium brown skin — never a child, never middle-aged, never clean-shaven, never different shirt",
+            "LOCKED CAST — Devotee: Indian schoolboy about 12 to 13 years old, short neat black hair "
+            "with a straight hairline, smooth youthful bare face, clean-shaven child cheeks and upper "
+            "lip, earnest dark brown eyes, small red tilak on forehead, simple plain white short-sleeve "
+            "kurta, lean child build, medium brown skin — child character only, same young face every shot",
         )
-    # Named children common in other stories
-    for name in ("Ravi", "Meera", "Arjun", "Riya", "Amar", "Ananya", "Kabir"):
-        if re.search(rf"\b{name}\b", text):
-            gender = (
-                "girl"
-                if name.lower() in {"meera", "riya", "ananya"}
-                else "boy"
-            )
-            hair = (
-                "black hair in two braids"
-                if gender == "girl"
-                else "short neat black hair"
-            )
-            outfit = (
-                "school uniform light-blue shirt and grey skirt"
-                if gender == "girl"
-                else "school uniform light-blue shirt and grey shorts"
-            )
-            add(
-                name.lower(),
-                name,
-                f"LOCKED CAST — {name}: Indian Grade-4 {gender} named {name}, about 9 years old, {hair}, "
-                f"warm brown eyes, {outfit}, white socks and black shoes, medium brown skin — "
-                "same face and clothes every shot",
-            )
 
-    if re.search(r"\b(goldilocks)\b", t):
+    # Unnamed story roles (this lesson only — e.g. "a teacher asked a boy")
+    if re.search(r"\bteacher\b", t):
         add(
-            "goldilocks",
-            "Goldilocks",
-            "LOCKED CAST — Goldilocks: young girl with golden curly hair, simple pale dress, "
-            "curious expression, storybook fairytale look for Grade 4 — same face every shot",
+            "teacher",
+            "Teacher",
+            "LOCKED CAST — Teacher: Indian woman primary-school teacher about 30 years old, "
+            "same 2D cinematic animation language as this lesson's children, neat black hair, "
+            "large warm brown eyes, medium brown skin, simple teal kurta, calm friendly face, "
+            "created only for this lesson, same person every shot",
         )
+    if re.search(r"\bboy\b", t) and not any(r["role_key"] == "devotee" for r in roles):
+        add(
+            "boy",
+            "Boy",
+            "LOCKED CAST — Boy: Indian Grade-4 boy from this story, about 9 years old, "
+            "short neat black hair, large warm brown eyes, medium brown skin, "
+            "school uniform light-blue shirt and grey shorts, white socks and black shoes, "
+            "same 2D animation face and clothes every shot, created only for this lesson",
+        )
+
+    counts: Counter[str] = Counter()
+    for m in re.finditer(r"\b([A-Z][a-z]{2,14})\b", text):
+        token = m.group(1)
+        if token.lower() in _NAME_STOP:
+            continue
+        if token.lower() in _PLACE_NOUNS:
+            continue
+        counts[token] += 1
+
+    spoken: set[str] = set()
+    verbs = "|".join(_SPEECH_VERBS)
+    for m in re.finditer(rf"\b([A-Z][a-z]{{2,14}})\s+(?:{verbs})\b", text):
+        spoken.add(m.group(1))
+    for m in re.finditer(rf"\b(?:{verbs})\s+([A-Z][a-z]{{2,14}})\b", text):
+        spoken.add(m.group(1))
+
+    for name, n in counts.most_common(12):
+        if name.lower() in _NAME_STOP:
+            continue
+        if n < 2 and name not in spoken:
+            continue
+        gender = _guess_gender(name, text)
+        add(name.lower(), name, _child_lock_description(name, gender))
 
     return roles
 
 
 def _detect_locations(text: str) -> list[dict[str, str]]:
+    """Places named in THIS lesson — generic storybook look, not a prior chapter's set."""
     t = text.lower()
     locs: list[dict[str, str]] = []
 
@@ -156,70 +280,65 @@ def _detect_locations(text: str) -> list[dict[str, str]]:
             return
         locs.append({"key": key, "name": name, "description": description})
 
-    if re.search(r"\b(ganges|ganga|hermitage|banks of)\b", t):
+    for noun in _PLACE_NOUNS:
+        if re.search(rf"\b{re.escape(noun)}\b", t):
+            label = noun.replace("_", " ").strip().title()
+            add(
+                noun.replace(" ", "_"),
+                label,
+                f"the {noun} from this lesson, painted 2D cinematic environment, "
+                "Indian primary-school world, no readable signs or letters",
+            )
+
+    # Multi-word headings in the story ("The Hidden Room")
+    for m in re.finditer(r"(?m)^\s*The\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+){0,4})\s*$", text):
+        phrase = m.group(1).strip()
+        key = _slug(phrase).lower()
         add(
-            "hermitage",
-            "Hermitage by the Ganges",
-            "peaceful hermitage on the banks of the Ganges, simple thatched cottage, "
-            "river glow in soft daylight, trees framing the scene, calm spiritual atmosphere, "
-            "no readable signs",
-        )
-    if re.search(r"\b(tunnel|storeroom|hidden room)\b", t):
-        add(
-            "tunnel",
-            "Secret underground tunnel",
-            "narrow dark underground tunnel with damp earth walls and flashlight beams",
-        )
-        add(
-            "hidden_room",
-            "Hidden room under the school",
-            "hidden underground room under the school with old maps and dusty shelves",
-        )
-    if re.search(r"\b(school|classroom|playground)\b", t):
-        add(
-            "school",
-            "School building",
-            "Indian primary-school building with brick walls and a small courtyard",
-        )
-        add(
-            "playground",
-            "School playground",
-            "sunny dusty school playground with green trees and a low brick school behind",
-        )
-    if re.search(r"\b(forest|woods)\b", t):
-        add(
-            "forest",
-            "Forest path",
-            "sunlit forest path with tall trees and soft leaf shadows, storybook look",
+            key,
+            phrase,
+            f"{phrase} as described in this lesson, painted 2D cinematic setting, "
+            "no readable signs or letters",
         )
     return locs
 
 
 def build_lesson_cast(textbook_lesson: dict[str, Any]) -> dict[str, Any]:
-    """Build CHAR_* / LOC_* dictionaries for this lesson only."""
+    """Build CHAR_* / LOC_* for this lesson only — never reuse another chapter's faces."""
     blob = _story_blob(textbook_lesson)
     roles = _detect_roles(blob)
     locs = _detect_locations(blob)
+    lesson_id = str((textbook_lesson.get("lesson") or {}).get("id") or "lesson")
 
     characters: dict[str, dict[str, Any]] = {}
     for role in roles:
         cid = f"CHAR_{_slug(role['name'])}"
+        seed = character_seed(cid, lesson_id)
         characters[cid] = {
             "id": cid,
             "name": role["name"],
             "role_key": role["role_key"],
             "canonical_description": role["description"],
             "scope": "lesson",
-            "seed": character_seed(cid),
+            "lesson_id": lesson_id,
+            "seed": seed,
         }
 
-    # Always keep a host for educational / quiz / grammar cards
-    characters[HOST_CHARACTER["id"]] = {
-        **HOST_CHARACTER,
-        "role_key": "host",
-        "scope": "lesson",
-        "seed": character_seed(HOST_CHARACTER["id"]),
-    }
+    teacher_id = next(
+        (cid for cid, c in characters.items() if c.get("role_key") == "teacher"),
+        None,
+    )
+    if teacher_id:
+        host_id = teacher_id
+    else:
+        characters[HOST_CHARACTER["id"]] = {
+            **HOST_CHARACTER,
+            "role_key": "host",
+            "scope": "lesson",
+            "lesson_id": lesson_id,
+            "seed": character_seed(HOST_CHARACTER["id"], lesson_id),
+        }
+        host_id = HOST_CHARACTER["id"]
 
     locations: dict[str, dict[str, Any]] = {}
     for loc in locs:
@@ -246,11 +365,11 @@ def build_lesson_cast(textbook_lesson: dict[str, Any]) -> dict[str, Any]:
             (
                 lid
                 for lid, loc in locations.items()
-                if loc.get("key") in {"hermitage", "tunnel", "forest", "playground"}
+                if lid != CLASSROOM_LOCATION["id"]
             ),
             CLASSROOM_LOCATION["id"],
         ),
-        "host_id": HOST_CHARACTER["id"],
+        "host_id": host_id,
         "classroom_id": CLASSROOM_LOCATION["id"],
     }
 
@@ -261,15 +380,27 @@ def pick_characters_for_beat(
     narration: str,
     visual_type: str,
     section_title: str,
+    beat_index: int = 0,
+    section_strategies: list[str] | None = None,
 ) -> list[str]:
     chars = cast["characters"]
     story_ids: list[str] = list(cast.get("story_character_ids") or [])
     host = cast["host_id"]
     title = section_title.lower()
     narr_l = narration.lower()
+    strategies = [str(s).upper() for s in (section_strategies or [])]
 
     if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
-        return [host]
+        # Teacher anchors instruction but not every beat — alternate with visuals
+        if beat_index % 3 == 0:
+            return [host]
+        if any(kw in narr_l for kw in ("swami", "devotee", "monk", "generosity", "help")):
+            chosen = [c for c in story_ids if c in chars][:2]
+            if chosen:
+                return chosen
+        if "ROLEPLAY" in strategies or "STORY_ANIMATION" in strategies:
+            return story_ids[:2] if story_ids else []
+        return []  # pure diagram / card — no teacher in frame
 
     if "story" in title or visual_type in {"STORY_ANIMATION", "CHARACTER_SCENE"}:
         chosen: list[str] = []
@@ -308,12 +439,17 @@ def pick_location_for_beat(
     narration: str,
     visual_type: str,
     section_title: str,
+    sticky_location_id: str | None = None,
 ) -> str:
     locs = cast["locations"]
     narr_l = narration.lower()
     title = section_title.lower()
 
     if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
+        if sticky_location_id and sticky_location_id in locs:
+            # Stay in classroom for edu sections unless narration names a story place
+            if not re.search(r"\b(ganges|hermitage|forest|playground)\b", narr_l):
+                return sticky_location_id
         return cast["classroom_id"]
 
     for lid, loc in locs.items():
@@ -333,8 +469,58 @@ def pick_location_for_beat(
             return lid
 
     if "story" in title:
-        return cast["default_story_location_id"]
+        return sticky_location_id or cast["default_story_location_id"]
     return cast["classroom_id"]
+
+
+def _scene_action(*, camera: dict[str, str], visual_type: str) -> str:
+    intent = camera.get("intent") or "clear staging"
+    size = camera.get("shot_size") or "medium"
+    if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
+        return (
+            f"{size} classroom staging for Grade 4, {intent}, "
+            "simple props only, blank surfaces with no writing"
+        )
+    return (
+        f"{size} story staging for Grade 4, {intent}, "
+        "natural poses and small gestures, blank of any writing or signs"
+    )
+
+
+def visual_intent_from_narration(
+    *,
+    narration: str,
+    visual_type: str,
+    camera: dict[str, str],
+    characters: list[dict[str, Any]],
+) -> str:
+    """Narration-linked staging intent (never paste narration text into prompts)."""
+    n = narration.lower()
+    size = camera.get("shot_size") or "medium"
+    if re.search(r"\b(where is god|where is the god)\b", n):
+        return f"{size} devotee respectfully asking the monk a sincere question, attentive posture"
+    if re.search(r"\b(oxygen|breath|breathe)\b", n):
+        if "show" in n or "visible" in n or "see" in n:
+            return (
+                f"{size} educational visualization of invisible oxygen in the air around people, "
+                "soft glowing particles, no text labels"
+            )
+        return f"{size} monk gesturing toward devotee as if explaining breath and life, calm teaching moment"
+    if re.search(r"\b(meditation|radiance|god)\b", n):
+        return f"{size} peaceful spiritual atmosphere, gentle light suggesting divine radiance, serene mood"
+    if re.search(r"\b(generosity|help|extend our hand|food|water)\b", n):
+        return f"{size} act of kindness — offering food or water, helping someone in need, warm compassionate gesture"
+    if re.search(r"\b(hermitage|ganges|banks|monk|swami|devotee)\b", n):
+        names = ", ".join(c.get("name") or c["id"] for c in characters) or "story characters"
+        return f"{size} {names} at the riverside hermitage, {camera.get('intent', 'story moment')}"
+    if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
+        return _scene_action(camera=camera, visual_type=visual_type)
+    names = ", ".join(c.get("name") or c["id"] for c in characters) or "story characters"
+    intent = camera.get("intent") or "story moment"
+    return (
+        f"{size} {names} performing this lesson moment ({intent}), "
+        "natural body language and clear emotion, blank of any writing or signs"
+    )
 
 
 def camera_for_beat(
@@ -342,6 +528,7 @@ def camera_for_beat(
     visual_type: str,
     narration: str,
     beat_index: int,
+    prior_camera: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Explicit shot language for Flux framing + LTX motion."""
     n = narration.lower()
@@ -352,12 +539,24 @@ def camera_for_beat(
             "angle": "eye_level",
             "intent": "clear educational card hold",
         }
-    if re.search(r"\b(asked|said|replied|smilingly)\b", n):
+    if re.search(r"\b(asked|said|replied|whispered|mouthed|smilingly)\b", n) or re.search(
+        r"[\"“].+[\"”]", narration
+    ):
         return {
             "shot_size": "medium_close",
-            "movement": "slow_push",
+            "movement": "static",
             "angle": "eye_level",
-            "intent": "dialogue beat — hold faces, small gesture",
+            "intent": "dialogue — speaker talks, listener reacts, locked camera",
+        }
+    if re.search(
+        r"\b(crawled|pushed|opened|grabbed|walked|hid|ducked|planning|hard work)\b",
+        n,
+    ):
+        return {
+            "shot_size": "medium",
+            "movement": "static",
+            "angle": "eye_level",
+            "intent": "script action with body motion, locked camera",
         }
     if re.search(r"\b(everywhere|oxygen|meditation|generosity|glory)\b", n):
         return {
@@ -367,29 +566,95 @@ def camera_for_beat(
             "intent": "idea reveal — calm thoughtful motion",
         }
     if beat_index == 0:
-        return {
+        cam = {
             "shot_size": "wide",
-            "movement": "slow_dolly_in",
+            "movement": "static",
             "angle": "eye_level",
-            "intent": "establish place and characters",
+            "intent": "establish place; characters settle into the scene",
         }
+    else:
+        cam = {
+            "shot_size": "medium",
+            "movement": "static",
+            "angle": "eye_level",
+            "intent": "story continuity with body motion, locked camera",
+        }
+    # Visual rhythm: vary framing, not camera-only motion
+    if prior_camera and cam["shot_size"] == prior_camera.get("shot_size"):
+        rotate = ["wide", "medium", "medium_close", "close"]
+        try:
+            idx = rotate.index(cam["shot_size"])
+            cam["shot_size"] = rotate[(idx + 1) % len(rotate)]
+        except ValueError:
+            pass
+    return cam
+
+
+def style_reference_path() -> str:
+    """Style still for prompt clauses only — never use as init_image.
+
+    Default: assets/styles/grade4_2d_character_style.png (user 2D look).
+    Banned old classroom/host stills are ignored even if env points at them.
+    """
+    import os
+    from pathlib import Path
+
+    env = (os.environ.get(STYLE_REFERENCE_ENV) or "").strip()
+    candidate = env
+    if not candidate:
+        default = Path(__file__).resolve().parents[2].joinpath(*_DEFAULT_STYLE_REF_REL)
+        candidate = str(default) if default.is_file() else ""
+    if not candidate:
+        return ""
+    low = candidate.replace("\\", "/").lower()
+    if any(name in low for name in _BANNED_STYLE_FILENAMES):
+        return ""
+    return candidate
+
+
+def style_package_meta() -> dict[str, Any]:
+    """Metadata embedded in section packages for QA / operators."""
+    ref = style_reference_path()
     return {
-        "shot_size": "medium",
-        "movement": "slow_push",
-        "angle": "eye_level",
-        "intent": "story continuity",
+        "image_style": IMAGE_STYLE,
+        "negative_prompt": NEGATIVE,
+        "video_style": VIDEO_STYLE_CLAUSE,
+        "learner_text_renderer": "remotion_deterministic",
+        "style_reference_image": ref or None,
+        "style_reference_usage": "prompt_clause_only_never_init_image",
+        "style_scene_anti_copy": STYLE_SCENE_ANTI_COPY,
     }
+
+
+def _style_prefix() -> str:
+    """Image prompt style head — always includes anti-copy of the style bible stills."""
+    parts = [IMAGE_STYLE, STYLE_SCENE_ANTI_COPY]
+    if style_reference_path():
+        parts.append(STYLE_REFERENCE_CLAUSE)
+    return ". ".join(parts)
 
 
 def build_character_sheet_prompt(character: dict[str, Any]) -> str:
     """Portrait reference for I2I continuity — generated once per CHAR_*."""
     desc = character["canonical_description"]
     name = character.get("name") or character["id"]
+    role = str(character.get("role_key") or "").lower()
+    age_lock = ""
+    if role == "devotee":
+        age_lock = (
+            "Preteen schoolboy portrait only: smooth bare youthful face, "
+            "no facial hair of any kind on lips or chin, child proportions. "
+        )
+    elif role == "swami":
+        age_lock = (
+            "Middle-aged monk portrait: white chin-and-cheek beard with smooth upper lip, "
+            "about fifty years old. "
+        )
     return (
-        f"{IMAGE_STYLE}. Character reference sheet portrait of {name}. "
-        f"{desc}. "
+        f"{_style_prefix()}. Character reference sheet portrait of {name}. "
+        f"{age_lock}{desc}. "
         "Front three-quarter view, clear face filling much of the frame, neutral soft background, "
-        "consistent lighting, single character only. "
+        "consistent lighting, single character only, expressive eyes, warm storybook finish. "
         f"{NO_TEXT_CLAUSE}"
     )
 
@@ -403,30 +668,39 @@ def build_image_prompt(
     visual_intent: str,
     camera: dict[str, str],
 ) -> str:
-    # Narration must NOT appear in the prompt — Flux will paint gibberish captions.
+    # Narration must NOT appear in the prompt — generative models paint gibberish captions.
     _ = narration  # reserved for future non-text keyword cues only
-    char_ids = ", ".join(c.get("id") or "" for c in characters if c.get("id"))
-    char_desc = "; ".join(c["canonical_description"] for c in characters)
+    style = _style_prefix()
+    char_desc = "; ".join(c["canonical_description"] for c in characters) if characters else ""
     loc_desc = location["canonical_description"]
     framing = (
         f"{camera.get('shot_size', 'medium')} shot, {camera.get('angle', 'eye_level')} angle, "
         f"camera intent: {camera.get('intent', 'clear staging')}"
     )
-    identity_lock = (
-        f"Character lock [{char_ids}]: exact same faces, ages, hairstyles, skin tone, "
-        "and clothing as the lesson character bible and reference sheet — "
-        "no redesign, no outfit change, no age shift."
-    )
+    identity_lock = ""
+    if characters:
+        char_ids = ", ".join(c.get("id") or "" for c in characters if c.get("id"))
+        identity_lock = (
+            f"Character lock [{char_ids}]: exact same faces, ages, hairstyles, skin tone, "
+            "and clothing as the lesson character bible and reference sheet — "
+            "no redesign, no outfit change, no age shift; preserve identity across the chapter."
+        )
     if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
+        if characters:
+            return (
+                f"{style}. Location: {loc_desc}. "
+                f"Presenter: {char_desc}. Framing: {framing}. "
+                f"{identity_lock} "
+                f"Educational staging: {visual_intent}. "
+                f"{NO_TEXT_CLAUSE}"
+            )
         return (
-            f"{IMAGE_STYLE}. Location: {loc_desc}. "
-            f"Presenter: {char_desc}. Framing: {framing}. "
-            f"{identity_lock} "
-            f"Educational staging: {visual_intent}. "
-            f"{NO_TEXT_CLAUSE}"
+            f"{style}. Location: {loc_desc}. Framing: {framing}. "
+            f"Educational diagram staging: {visual_intent}. "
+            f"Simple props, clean background, no people required. {NO_TEXT_CLAUSE}"
         )
     return (
-        f"{IMAGE_STYLE}. Location: {loc_desc}. "
+        f"{style}. Location: {loc_desc}. "
         f"Characters: {char_desc}. Framing: {framing}. "
         f"{identity_lock} "
         f"Action staging (visual only, no dialogue text): {visual_intent}. "
@@ -441,6 +715,8 @@ def build_video_prompt(
     camera: dict[str, str],
     emotional_intent: str,
     characters: list[dict[str, Any]],
+    character_actions: list[dict[str, str]] | None = None,
+    animation_intent: str = "",
 ) -> str:
     """Motion-only I2V prompt — identity must come from the reference still."""
     if visual_type in {"EDUCATIONAL_TEXT", "QUIZ", "TABLE", "MOTION_GRAPHIC"}:
@@ -449,22 +725,37 @@ def build_video_prompt(
             "locked-off or micro push, no new objects, no readable text appearing, no face morph"
         )
     names = ", ".join(c.get("name") or c["id"] for c in characters)
-    move = camera.get("movement") or "slow_push"
-    move_phrase = {
-        "static": "locked-off camera, minimal ambient motion only",
-        "slow_push": "very slow cinematic push-in toward the subject",
-        "slow_dolly_in": "slow dolly-in establishing the scene, then settle",
-        "slow_orbit": "gentle subtle arc/orbit around subjects, keep faces readable",
-    }.get(move, "slow gentle camera move")
     shot = camera.get("shot_size") or "medium"
-    # Do not paste narration — LTX may invent on-screen text from dialogue quotes
-    action_hint = camera.get("intent") or "natural small gestures"
+    action_hint = camera.get("intent") or "natural expressive gestures and clear emotion"
+
+    action_lines: list[str] = []
+    for ca in character_actions or []:
+        parts = [ca.get("action") or ""]
+        if ca.get("gesture"):
+            parts.append(ca["gesture"])
+        if ca.get("expression"):
+            parts.append(f"expression: {ca['expression']}")
+        line = " ".join(p for p in parts if p).strip()
+        if line:
+            action_lines.append(f"{ca.get('name', 'character')}: {line}")
+    char_motion = "; ".join(action_lines) if action_lines else action_hint
+
+    anti = f" {STYLE_SCENE_ANTI_COPY}"
+    style_ref = f" {STYLE_REFERENCE_CLAUSE}" if style_reference_path() else ""
+
+    # Wan 2.2: first tokens win. Character script-action first; camera last.
     return (
-        f"Camera: {move_phrase} ({shot} framing). Mood: {emotional_intent}. "
-        f"Subjects {names}: {action_hint}. "
+        f"{char_motion}. "
+        f"{VIDEO_STYLE_CLAUSE} "
+        "Priority: script action, then face and body motion, then object interaction, "
+        "then light/cloth/dust, then camera. Locked camera unless the action needs a follow. "
+        "If a character speaks, mouth and jaw move while talking; listeners nod or glance. "
+        f"Subjects {names} ({shot} framing). Mood: {emotional_intent}. "
+        "Do not replace character motion with a camera move on a frozen body. "
         "Preserve exact faces, clothing, and identity from the reference still frame, "
         "no new characters, no wardrobe change, no text, no morphing, no jump cuts, "
-        "smooth continuous film-like motion"
+        "visible purposeful action every second."
+        f"{anti}{style_ref}"
     )
 
 

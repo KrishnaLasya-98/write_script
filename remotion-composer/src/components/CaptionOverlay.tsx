@@ -50,6 +50,11 @@ function buildPages(words: WordCaption[], wordsPerPage: number): CaptionPage[] {
     pageWords = [];
   };
   for (const w of words) {
+    const prev = pageWords[pageWords.length - 1];
+    // Split when narration has a long pause — keep CC tied to audio-led beats.
+    if (prev && w.startMs - prev.endMs > 1500) {
+      flush();
+    }
     pageWords.push(w);
     if (pageWords.length >= wordsPerPage || w.pageBreakAfter) flush();
   }
@@ -113,11 +118,10 @@ const PageRenderer: React.FC<{
               <span
                 key={`${w.startMs}-${i}`}
                 style={{
-                  // Keep each word unbroken so lines wrap only at word
-                  // boundaries. For space-delimited text this matches the
-                  // previous behavior; for CJK it prevents mid-word breaks.
-                  display: "inline-block",
-                  whiteSpace: "nowrap",
+                  // Space after each word lives in a separate text node so
+                  // inline-block word spans never visually concatenate.
+                  display: "inline",
+                  whiteSpace: "pre-wrap",
                   color: isActive ? highlightColor : isPast ? color : `${color}99`,
                   transition: "none", // CSS transitions forbidden in Remotion
                   textShadow: isActive
@@ -125,7 +129,8 @@ const PageRenderer: React.FC<{
                     : "0 2px 4px rgba(0,0,0,0.5)",
                 }}
               >
-                {w.word}{i < page.words.length - 1 ? wordSeparator : ""}
+                {i > 0 ? wordSeparator : ""}
+                {w.word}
               </span>
             );
           })}

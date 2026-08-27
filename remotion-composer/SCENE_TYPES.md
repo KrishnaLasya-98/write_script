@@ -6,6 +6,44 @@ When you add a new component, append it here and in `src/components/index.ts`.
 
 ---
 
+## EducationalChapter composition
+
+Full-lesson compositor for the educational-chapter pipeline (`id="EducationalChapter"` in `Root.tsx`).
+
+- **HARD RULE — learner text:** All learner-facing text (titles, subtitles, educational overlays, equations, questions, answers, labels, captions) is rendered by Remotion / deterministic overlays. Generative image/video models must never paint educational text into pixels.
+- **Subject layers:** `SubjectEduLayer` is a **dispatcher only**. It sequences existing SCENE_TYPES cut/overlay components from `animationPlan` (built in `lib/educational_chapter/subject_animation.py`). It does **not** add a second caption, transition, chart, or text system — CC stays on `CaptionOverlay`.
+- **Visual polish (6.1):** `SectionTitle` / `StatReveal` auto-correct light/dark contrast via `backgroundColor`. ProgressBar and CalloutBox are never stacked — prefer `remotionCutType` (ProgressBar or Callout), suppress the other.
+- **Props builder:** `lib/educational_chapter/remotion_compose.py`
+- **Timing:** audio-led — title cards use **probed TTS/WAV duration** (not package `max_duration`). Shot durations come from Step 4 timelines. `calculateEducationalChapterMetadata` derives `durationInFrames` from shots. Animation events, educational text, and captions share the same audio-led timeline.
+- **Transitions:** `TransitionSeries` + `@remotion/transitions` (fade/slide) on the visual track. Sequence durations are inflated by outgoing transition length so `sum(seq) - sum(trans) = sum(audio)`. Narration audio and CC stay on absolute `Sequence`s.
+- **CC ownership:** Remotion `CaptionOverlay` (burned) + chapter-absolute SRT/VTT under `renders/captions/`; soft track muxed with stream copy. Does **not** depend on section FFmpeg burn/mux for the Remotion path.
+- **Engine switch:** `EDUCATIONAL_COMPOSE_ENGINE=remotion|ffmpeg|auto` (default `auto`). FFmpeg section-stitch remains the fallback.
+- **Media fit:** CSS `object-fit` cover/contain inside the composition; prefer native `assets/videos` / `assets/images` (not `videos_normalized`).
+- **One final render:** Remotion → `final_chapter.mp4` (no stitch of section intermediates on the Remotion path).
+
+### `animationPlan.mode` → existing SCENE_TYPES
+
+| `mode` | Domain | `remotionCutType` | `remotionOverlayType` | Components reused |
+|---|---|---|---|---|
+| `story_motion` | story_english | `anime_scene` | `section_title` | `AnimeScene`, `SectionTitle`, `StatReveal` (keyword cue) |
+| `vocab_reveal` | vocabulary | `stat_card` | `callout` | `StatCard`, `CalloutBox`, `SectionTitle` |
+| `grammar_build` | grammar | `callout` | `section_title` | `CalloutBox`, `ComparisonCard`, `SectionTitle` |
+| `math_steps` | mathematics | `progress_bar` | `callout` | `ProgressBar`, `CalloutBox`, `StatCard`, `SectionTitle` |
+| `process_diagram` | science_evs | `progress_bar` | `callout` | `ProgressBar`, `CalloutBox`, `SectionTitle` |
+| `map_timeline` | social_science | `callout` | `stat_reveal` | `CalloutBox`, `StatReveal`, `SectionTitle` |
+| `gk_flow` | gk | `callout` | `section_title` | `CalloutBox`, `ComparisonCard`, `SectionTitle` |
+| `edu_card` | general | `text_card` | `section_title` | `TextCard`, `CalloutBox`, `SectionTitle` |
+
+**Reuse policy:** extend an existing cut/overlay type before adding a new one. Document any genuinely new type in this file and export it from `src/components/index.ts` + Explainer/`EducationalChapter` dispatch.
+
+Render:
+
+```bash
+npx remotion render remotion-composer/src/index.tsx EducationalChapter out.mp4 --props=path/to/remotion_chapter_props.json
+```
+
+---
+
 ## Cut types (`cut.type`)
 
 | `type` | Component | Required fields | Common fields | Purpose |

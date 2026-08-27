@@ -5,13 +5,22 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import {
+  readableTextOn,
+  titleTextShadow,
+} from "../lib/colorContrast";
 
 interface SectionTitleProps {
   title: string;
   subtitle?: string;
   accentColor?: string;
-  /** Title color. Defaults to near-white; pass the theme's textColor on light themes. */
+  /**
+   * Preferred title color. Automatically corrected when it fails contrast
+   * against `backgroundColor` (light/dark themes).
+   */
   textColor?: string;
+  /** Surface behind the title — drives automatic contrast. */
+  backgroundColor?: string;
   position?: "top-left" | "bottom-left" | "center";
 }
 
@@ -20,10 +29,14 @@ export const SectionTitle: React.FC<SectionTitleProps> = ({
   subtitle,
   accentColor = "#22D3EE",
   textColor = "#F8FAFC",
+  backgroundColor = "#0F172A",
   position = "top-left",
 }) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
+
+  const resolvedText = readableTextOn(backgroundColor, textColor);
+  const shadow = titleTextShadow(backgroundColor);
 
   // Entrance spring
   const slideIn = spring({
@@ -70,11 +83,11 @@ export const SectionTitle: React.FC<SectionTitleProps> = ({
           style={{
             fontSize: 28,
             fontWeight: 700,
-            color: textColor,
+            color: resolvedText,
             fontFamily: "Space Grotesk, Inter, system-ui, sans-serif",
             letterSpacing: "0.05em",
             textTransform: "uppercase",
-            textShadow: "0 2px 8px rgba(0,0,0,0.6)",
+            textShadow: shadow,
           }}
         >
           {title}
@@ -92,7 +105,7 @@ export const SectionTitle: React.FC<SectionTitleProps> = ({
                 fps,
                 config: { damping: 20 },
               }),
-              textShadow: "0 2px 8px rgba(0,0,0,0.6)",
+              textShadow: shadow,
             }}
           >
             {subtitle}

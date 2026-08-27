@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openmontage/artifacts/educational_chapter_storyboard",
+  "title": "Educational Chapter Storyboard",
+  "description": "Step 7 offline scene/shot plan for one educational chapter. No paid generation.",
+  "type": "object",
+  "required": [
+    "version",
+    "kind",
+    "chapter_id",
+    "sections",
+    "shots",
+    "totals",
+    "paid_generation",
+    "no_target_duration",
+    "learner_text_renderer"
+  ],
+  "properties": {
+    "version": { "type": "string" },
+    "kind": { "type": "string", "const": "educational_chapter_storyboard" },
+    "chapter_id": { "type": "string" },
+    "chapter_index": { "type": "integer", "minimum": 0 },
+    "lesson": { "type": "object" },
+    "style": { "type": "object" },
+    "style_reference_image": { "type": ["string", "null"] },
+    "project_resolution": { "type": "object" },
+    "learner_text_renderer": { "type": "string" },
+    "learner_text_policy": { "type": "string" },
+    "paid_generation": { "type": "boolean", "const": false },
+    "audio_led": { "type": "boolean" },
+    "no_target_duration": { "type": "boolean", "const": true },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["section_id", "shot_count", "shot_ids"],
+        "properties": {
+          "section_id": { "type": "string" },
+          "title": { "type": "string" },
+          "shot_count": { "type": "integer", "minimum": 0 },
+          "shot_ids": { "type": "array", "items": { "type": "string" } },
+          "estimated_duration_seconds": { "type": "number" }
+        }
+      }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "shot_id",
+          "timing",
+          "narration",
+          "visual",
+          "camera",
+          "pipeline",
+          "fingerprint"
+        ],
+        "properties": {
+          "shot_id": { "type": "string" },
+          "global_index": { "type": "integer" },
+          "timing": {
+            "type": "object",
+            "required": ["no_target_duration", "audio_led"],
+            "properties": {
+              "estimated_duration_seconds": { "type": "number" },
+              "audio_led": { "type": "boolean" },
+              "no_target_duration": { "type": "boolean" }
+            }
+          },
+          "narration": { "type": "object" },
+          "action": { "type": "object" },
+          "location": { "type": "object" },
+          "visual": { "type": "object" },
+          "image_prompt_intent": { "type": "string" },
+          "wan_motion_intent": {},
+          "characters": { "type": "array" },
+          "camera": { "type": "object" },
+          "pipeline": { "type": "object" },
+          "closed_captions": { "type": "object" },
+          "educational_overlays": { "type": "object" },
+          "transition": { "type": "object" },
+          "source_mapping": { "type": "object" },
+          "fingerprint": { "type": "string" }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["section_count", "shot_count"],
+      "properties": {
+        "section_count": { "type": "integer" },
+        "shot_count": { "type": "integer" },
+        "estimated_duration_seconds": { "type": "number" }
+      }
+    },
+    "source_of_truth": { "type": "object" },
+    "resume": { "type": "object" }
+  },
+  "additionalProperties": true
+}

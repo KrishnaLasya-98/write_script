@@ -206,7 +206,14 @@ def _sanitize_caption_text(text: str) -> str:
     return t[:220] if t else "…"
 
 
-def image_to_video(image: Path, output: Path, *, duration: float, fps: int = 24) -> None:
+def image_to_video(
+    image: Path,
+    output: Path,
+    *,
+    duration: float,
+    fps: int | None = None,
+) -> None:
+    fps = fps or PROJECT_RESOLUTION["fps"]
     w = PROJECT_RESOLUTION["target_width"]
     h = PROJECT_RESOLUTION["target_height"]
     _run_ffmpeg(

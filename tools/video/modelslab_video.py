@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,111 @@ _V7_FETCH_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/fetch"
 _ULTRA_MODELS = {"wan2.2", "wan2.1", "ltx-2.3"}
 _DEFAULT_I2V_MODEL = "ltx-2.3"
 _DEFAULT_T2V_MODEL = "ltx-2.3"
+
+# Single source of truth for the default ModelsLab video timeout.
+#
+# The educational-chapter section renderer previously duplicated this
+# value with a shorter default (180 s) baked into
+# ``lib/educational_chapter/section_render.py``, while the tool schema
+# advertised 900 s. That mismatch meant every caller had to know which
+# module set the effective ceiling. The renderer now imports this
+# constant so both sides read the same env var
+# (``MODELSLAB_VIDEO_TIMEOUT``) and share one default.
+#
+# The 180 s default matches production behaviour: the renderer wants to
+# fail fast and fall back to the Ken Burns / parallax path when
+# ModelsLab is slow. Callers that legitimately need longer polls
+# (batch tests, one-off scripts) can either pass ``timeout_seconds``
+# explicitly or export ``MODELSLAB_VIDEO_TIMEOUT``.
+MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS: float = float(
+    os.environ.get("MODELSLAB_VIDEO_TIMEOUT", "180")
+)
+
+# First wait before the first poll. Historically this was a hard-coded
+# ``max(120, eta)`` sleep that ran *before* the timeout clock started,
+# so a 180s deadline had almost nothing left. Both delay and interval
+# are now inputs/env, and the clock starts first.
+MODELSLAB_VIDEO_DEFAULT_POLL_INTERVAL_SECONDS: float = float(
+    os.environ.get("MODELSLAB_VIDEO_POLL_INTERVAL", "5")
+)
+MODELSLAB_VIDEO_DEFAULT_INITIAL_POLL_DELAY_SECONDS: float = float(
+    os.environ.get("MODELSLAB_VIDEO_INITIAL_POLL_DELAY", "5")
+)
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def allow_modelslab_model_fallback(inputs: dict[str, Any] | None = None) -> bool:
+    """Silent Ultra → seedance hop is off unless the caller/env opts in."""
+    if inputs and "allow_model_fallback" in inputs:
+        return bool(inputs.get("allow_model_fallback"))
+    return _env_flag("MODELSLAB_ALLOW_MODEL_FALLBACK")
+
+
+def resolve_video_poll_settings(inputs: dict[str, Any] | None = None) -> dict[str, float]:
+    """Single source of truth for ModelsLab video poll timing.
+
+    ``timeout_seconds`` is the existing overall deadline
+    (``MODELSLAB_VIDEO_TIMEOUT`` / schema default). This function does
+    not introduce a second timeout — it only resolves delay/interval
+    and clamps the first sleep so it cannot consume the whole budget.
+    """
+    inputs = inputs or {}
+    timeout = float(
+        inputs.get("timeout_seconds")
+        if inputs.get("timeout_seconds") is not None
+        else MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS
+    )
+    interval = float(
+        inputs.get("poll_interval_seconds")
+        if inputs.get("poll_interval_seconds") is not None
+        else MODELSLAB_VIDEO_DEFAULT_POLL_INTERVAL_SECONDS
+    )
+    if inputs.get("initial_poll_delay_seconds") is not None:
+        initial = float(inputs.get("initial_poll_delay_seconds"))
+    else:
+        initial = MODELSLAB_VIDEO_DEFAULT_INITIAL_POLL_DELAY_SECONDS
+    timeout = max(1.0, timeout)
+    interval = max(0.1, interval)
+    initial = max(0.0, initial)
+    # Leave at least one poll slot inside the deadline.
+    initial = min(initial, max(0.0, timeout - interval))
+    return {
+        "timeout_seconds": timeout,
+        "poll_interval_seconds": interval,
+        "initial_poll_delay_seconds": initial,
+    }
+
+
+def run_poll_loop(
+    *,
+    timeout_seconds: float,
+    poll_interval_seconds: float,
+    initial_poll_delay_seconds: float,
+    poll_once: Callable[[], bool],
+    sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] | None = None,
+) -> bool:
+    """Poll until ``poll_once`` returns True or the deadline is reached.
+
+    The deadline is ``monotonic() + timeout`` *before* the initial delay,
+    so a large first sleep cannot outrun the configured timeout.
+    """
+    clock = monotonic or time.monotonic
+    deadline = clock() + float(timeout_seconds)
+    remaining = max(0.0, deadline - clock())
+    initial = min(max(0.0, float(initial_poll_delay_seconds)), remaining)
+    if initial > 0:
+        sleep(initial)
+    while True:
+        if poll_once():
+            return True
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return False
+        sleep(min(float(poll_interval_seconds), remaining))
 
 
 class ModelsLabVideo(BaseTool):
@@ -78,8 +184,34 @@ class ModelsLabVideo(BaseTool):
             "fps": {"type": "integer", "minimum": 16, "maximum": 25, "default": 16},
             "num_frames": {"type": "integer", "minimum": 81, "maximum": 120, "default": 81},
             "output_path": {"type": "string"},
-            "poll_interval_seconds": {"type": "number", "default": 5},
-            "timeout_seconds": {"type": "number", "default": 900},
+            "poll_interval_seconds": {
+                "type": "number",
+                "default": MODELSLAB_VIDEO_DEFAULT_POLL_INTERVAL_SECONDS,
+            },
+            "initial_poll_delay_seconds": {
+                "type": "number",
+                "default": MODELSLAB_VIDEO_DEFAULT_INITIAL_POLL_DELAY_SECONDS,
+                "description": (
+                    "Seconds to wait before the first poll. Counts against "
+                    "timeout_seconds. Override via MODELSLAB_VIDEO_INITIAL_POLL_DELAY."
+                ),
+            },
+            "timeout_seconds": {
+                "type": "number",
+                "default": MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS,
+                "description": (
+                    "Overall polling deadline in seconds. Falls back to "
+                    "MODELSLAB_VIDEO_TIMEOUT env (default 180)."
+                ),
+            },
+            "allow_model_fallback": {
+                "type": "boolean",
+                "default": False,
+                "description": (
+                    "If true (or MODELSLAB_ALLOW_MODEL_FALLBACK=1), Ultra "
+                    "rejection may retry seedance-i2v. Off by default."
+                ),
+            },
             "api_variant": {
                 "type": "string",
                 "enum": ["ultra", "v7"],
@@ -185,8 +317,12 @@ class ModelsLabVideo(BaseTool):
             # If we have a task_id, the job is queued - start polling
             # Don't fail immediately on "error" or "queued" status if task_id exists
             if not task_id and str(data.get("status", "")).lower() in {"error", "failed"}:
-                # Retry once via v7 Seedance I2V if Ultra rejects the request
-                if use_ultra and operation == "image_to_video":
+                # Retry once via v7 Seedance I2V only when the caller opts in.
+                if (
+                    use_ultra
+                    and operation == "image_to_video"
+                    and allow_modelslab_model_fallback(inputs)
+                ):
                     v7_payload = {
                         "key": api_key,
                         "model_id": "seedance-i2v",
@@ -205,6 +341,16 @@ class ModelsLabVideo(BaseTool):
                             error=f"ModelsLab generation failed: {data}",
                             model=model,
                         )
+                    task_id = (
+                        data.get("id")
+                        or data.get("taskId")
+                        or data.get("task_id")
+                        or data.get("request_id")
+                    )
+                    video_url = self._find_url(
+                        data.get("output") or data.get("video") or data.get("links") or data
+                    )
+                    fetch_url = data.get("fetch_result")
                 else:
                     return ToolResult(
                         success=False,
@@ -218,79 +364,69 @@ class ModelsLabVideo(BaseTool):
                 for link in (data.get("future_links") or [])
                 if isinstance(link, str) and link.startswith(("http://", "https://"))
             ]
+            poll_settings = resolve_video_poll_settings(inputs)
             if not video_url and task_id:
-                # Wait 120s min, 300s (5min) max before polling
-                eta = data.get("eta", 120)
-                initial_wait = max(120, min(eta, 300))
-                time.sleep(initial_wait)
-                
-                # Poll future_links directly instead of fetch endpoint
-                if future_links:
-                    deadline = time.monotonic() + float(inputs.get("timeout_seconds", 900))
-                    while time.monotonic() < deadline:
-                        time.sleep(15)  # Poll every 15s
-                        for candidate in future_links:
-                            try:
-                                probe = requests.head(candidate, timeout=10)
-                                if probe.status_code == 200:
-                                    content_type = probe.headers.get("content-type", "")
-                                    content_length = int(probe.headers.get("content-length", "0"))
-                                    if "video" in content_type and content_length > 1000:
-                                        video_url = candidate
-                                        break
-                            except Exception:
-                                pass
-                        if video_url:
-                            break
-                
-                # Fallback: use fetch endpoint if direct URL polling failed
-                if not video_url:
-                    deadline = time.monotonic() + float(inputs.get("timeout_seconds", 900))
-                while time.monotonic() < deadline:
-                    time.sleep(float(inputs.get("poll_interval_seconds", 5)))
-                    if future_links:
-                        for candidate in future_links:
-                            probe = requests.get(candidate, timeout=30)
-                            if probe.status_code == 200 and probe.headers.get(
-                                "content-type", ""
-                            ).startswith("video/"):
-                                video_url = candidate
-                                break
-                    if not video_url:
+                def _poll_once() -> bool:
+                    nonlocal video_url, data
+                    for candidate in future_links:
+                        try:
+                            probe = requests.head(candidate, timeout=10)
+                            if probe.status_code == 200:
+                                content_type = probe.headers.get("content-type", "")
+                                content_length = int(
+                                    probe.headers.get("content-length", "0") or 0
+                                )
+                                if "video" in content_type and content_length > 1000:
+                                    video_url = candidate
+                                    return True
+                        except Exception:
+                            pass
+                    try:
                         if use_ultra:
                             poll = requests.get(
                                 fetch_url
                                 or f"https://modelslab.com/api/v6/video/fetch/{task_id}",
                                 params={"key": api_key},
-                                timeout=60,
+                                timeout=min(60, poll_settings["timeout_seconds"]),
                             )
                         else:
                             poll = requests.post(
                                 f"{_V7_FETCH_ENDPOINT}/{task_id}",
                                 json={"key": api_key},
-                                timeout=60,
+                                timeout=min(60, poll_settings["timeout_seconds"]),
                             )
                         if poll.status_code == 200:
                             data = poll.json()
                             video_url = self._find_url(
                                 data.get("output") or data.get("video") or data
                             )
+                    except Exception:
+                        pass
                     status = str(data.get("status", "")).lower()
-                    if video_url:
-                        break
                     if status in {"failed", "error", "cancelled"}:
-                        return ToolResult(
-                            success=False,
-                            error=f"ModelsLab generation failed: {data}",
-                            model=model,
-                        )
+                        return True  # stop polling; caller inspects video_url
+                    return bool(video_url)
+
+                run_poll_loop(
+                    timeout_seconds=poll_settings["timeout_seconds"],
+                    poll_interval_seconds=poll_settings["poll_interval_seconds"],
+                    initial_poll_delay_seconds=poll_settings["initial_poll_delay_seconds"],
+                    poll_once=_poll_once,
+                )
+                status = str(data.get("status", "")).lower()
+                if not video_url and status in {"failed", "error", "cancelled"}:
+                    return ToolResult(
+                        success=False,
+                        error=f"ModelsLab generation failed: {data}",
+                        model=model,
+                    )
             if not video_url:
                 return ToolResult(
                     success=False,
                     error=f"ModelsLab video response had no downloadable URL: {data}",
                     model=model,
                 )
-            video = requests.get(video_url, timeout=180)
+            video = requests.get(video_url, timeout=poll_settings["timeout_seconds"])
             video.raise_for_status()
             output_path = Path(inputs.get("output_path", "modelslab_video.mp4"))
             output_path.parent.mkdir(parents=True, exist_ok=True)

@@ -207,10 +207,26 @@ def render_shot_video(
                 "api_called": True,
             }
         err = getattr(result, "error", None)
+        return {
+            "status": "i2v_failed",
+            "backend": "modelslab_i2v",
+            "error": err,
+            "animation_intent": animation_intent,
+            "api_called": True,
+        }
     else:
         err = "i2v skipped" if i2v_disabled else "no image_url"
 
-    # Fallback: purposeful parallax (NOT identical Ken Burns every time)
+    if render_backend == "modelslab_i2v":
+        return {
+            "status": "i2v_failed",
+            "backend": "modelslab_i2v",
+            "error": err,
+            "animation_intent": animation_intent,
+            "api_called": False,
+        }
+
+    # Fallback: purposeful parallax for shots that were never meant to be I2V
     profile = resolve_parallax_profile(animation_intent, camera)
     render_parallax_from_still(
         img_path, vid_path, profile=profile, duration=duration, run_ffmpeg=run_ffmpeg
@@ -221,7 +237,7 @@ def render_shot_video(
         "profile": profile,
         "animation_intent": animation_intent,
         "error": err,
-        "api_called": bool(render_backend == "modelslab_i2v" and image_url),
+        "api_called": False,
     }
 
 

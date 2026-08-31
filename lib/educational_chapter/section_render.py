@@ -44,7 +44,10 @@ from lib.qa.prompt_qa import PromptQAAgent
 from lib.qa.qa_agent import AssetQAAgent
 # Shared default so section_render and the tool always agree on the
 # effective ModelsLab video timeout. Env var: MODELSLAB_VIDEO_TIMEOUT.
-from tools.video.modelslab_video import MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS
+from tools.video.modelslab_video import (
+    MODELSLAB_I2V_TIMEOUT_SECONDS,
+    MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS,
+)
 
 # Reused across every shot in every section. The agent is stateless
 # (its rule tables are class-level frozensets) so a single instance is safe.
@@ -356,13 +359,7 @@ def _concat_segments(segments: list[Path], output: Path) -> None:
 
 
 def _needs_edu_overlay(visual_type: str) -> bool:
-    return visual_type in {
-        "EDUCATIONAL_TEXT",
-        "QUIZ",
-        "TABLE",
-        "MOTION_GRAPHIC",
-        "DIAGRAM",
-    }
+    return False
 
 
 def _apply_edu_overlay_to_segment(
@@ -614,8 +611,7 @@ def _run_i2v(
     """
     from lib.educational_chapter.shot_retry import allow_asset_qa_model_fallback
 
-    # Shared default with the underlying tool (MODELSLAB_VIDEO_TIMEOUT env).
-    timeout = MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS
+    timeout = MODELSLAB_I2V_TIMEOUT_SECONDS
     if locked_video_model and not allow_asset_qa_model_fallback():
         models = [locked_video_model]
     else:
@@ -636,11 +632,10 @@ def _run_i2v(
                 "prompt": shot["video_prompt"],
                 "operation": "image_to_video",
                 "model": model,
-                "api_variant": "ultra",
+                "api_variant": "v7",
                 "reference_image_url": image_url,
                 "fps": 16,
                 "num_frames": 81,
-                "resolution": 480,
                 "negative_prompt": neg,
                 "output_path": str(vid_path),
                 "timeout_seconds": timeout,
@@ -1351,9 +1346,9 @@ def render_section(
                         ),
                         resume_has_video=False,
                     )
-                    if route_result.get("error") and route_result.get("status") == "parallax_fallback":
+                    if route_result.get("error"):
                         report.setdefault("warnings", []).append(
-                            f"{shot_id} motion fallback ({route_result.get('profile')}): "
+                            f"{shot_id} {route_result.get('status')}: "
                             f"{route_result.get('error')}"
                         )
                     jobs["video_jobs"].append(

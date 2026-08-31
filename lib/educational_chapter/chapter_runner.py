@@ -155,7 +155,7 @@ def _bootstrap_backlot(
         pid,
         "idea",
         "completed",
-        {"cast_note": "Grade-4 ages locked in character bible"},
+        {"cast_note": "Cast and character bible locked for chapter continuity"},
         pipeline_type=PIPELINE_TYPE,
         style_playbook=STYLE,
         human_approval_required=False,
@@ -572,8 +572,7 @@ def run_chapter(
             "locations": list(cast["locations"].values()),
             "note": (
                 "Cast is derived from this lesson only — not shared across the book. "
-                "Portrait sheets under cast/ + Qwen I2I continuity lock faces across shots. "
-                "Grade-4 ages: Swami 50-55 (beard, no mustache); Devotee 12-13 (no facial hair)."
+                "Portrait sheets under cast/ + I2I continuity lock faces across shots."
             ),
         },
     )

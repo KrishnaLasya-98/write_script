@@ -24,7 +24,7 @@ from tools.base_tool import (
 
 
 _ENDPOINT = "https://modelslab.com/api/v6/images/text2img"
-_MODELS = {"flux", "flux-2-dev", "qwen"}
+_MODELS = {"flux", "flux-2-dev", "qwen", "krea-2-turbo"}
 
 
 class ModelsLabImage(BaseTool):

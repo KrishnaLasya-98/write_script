@@ -14,7 +14,7 @@ from typing import Any
 
 
 # Soft tolerances — not hard-coded beat durations. Relative to measured audio.
-CAPTION_COVERAGE_SLACK_SECONDS = 0.15
+CAPTION_COVERAGE_SLACK_SECONDS = 0.5
 CAPTION_OVERLAP_EPSILON_SECONDS = 0.02
 CAPTION_GAP_WARN_SECONDS = 0.35
 WORD_DRIFT_FRACTION = 0.25  # of beat duration

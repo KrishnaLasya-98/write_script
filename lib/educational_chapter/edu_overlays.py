@@ -84,7 +84,7 @@ def _vocab_spec(narr: str, beat_index: int) -> dict[str, Any]:
 def _comprehension_spec(narr: str, beat_index: int) -> dict[str, Any]:
     if "?" in narr:
         return {"kind": "comprehension", "phase": "question", "question": narr, "answer": "", "highlight": ""}
-    if narr.lower().startswith(("answer", "because", "we can", "the swami", "generosity")):
+    if narr.lower().startswith(("answer", "because", "we can", "therefore", "in this story", "the lesson")):
         return {
             "kind": "comprehension",
             "phase": "answer",

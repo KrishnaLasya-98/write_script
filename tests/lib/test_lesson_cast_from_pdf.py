@@ -29,7 +29,7 @@ def test_new_pdf_names_are_detected_without_hardcoded_ravi_list():
     assert "HERMITAGE" not in loc_blob
 
 
-def test_dreams_passage_locks_teacher_and_boy_not_other_chapters():
+def test_dreams_passage_creates_teacher_and_boy_from_story():
     lesson = {
         "lesson": {"id": "lesson_9", "title": "Dreams"},
         "components": [
@@ -77,3 +77,5 @@ def test_glory_of_life_still_finds_swami_from_this_text():
     devotee = cast["characters"]["CHAR_DEVOTEE"]["canonical_description"].lower()
     assert "mustache" not in devotee
     assert "beard" not in devotee
+    for char in cast["characters"].values():
+        assert "locked cast" not in str(char.get("canonical_description") or "").lower()

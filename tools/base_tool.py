@@ -210,14 +210,18 @@ def _instrument_execute(fn: Callable) -> Callable:
             project_dir = infer_project_dir(inputs)
         if project_dir is not None:
             cost = getattr(result, "cost_usd", None)
-            emit_event(project_dir, {
-                **base, "event": "finish",
+            finish = {
+                **base,
+                "event": "finish",
                 "output_path": str(output_path) if output_path else None,
                 "success": getattr(result, "success", None),
                 # NOTE: 0.0 is meaningful (ran for free) — only None is dropped.
                 "cost_usd": cost if isinstance(cost, (int, float)) else None,
                 "duration_s": round(time.monotonic() - started, 2),
-            })
+            }
+            if getattr(result, "success", None) is False and getattr(result, "error", None):
+                finish["error"] = str(result.error)[:400]
+            emit_event(project_dir, finish)
         return result
 
     wrapper._backlot_instrumented = True  # type: ignore[attr-defined]

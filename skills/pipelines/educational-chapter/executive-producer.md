@@ -37,7 +37,7 @@ generate_chapter
 |-------|----------------|-------------|
 | `research` | `pdf_ingest` → textbook_lesson | PDF / lesson selected |
 | `proposal` | `teaching_plan` | Section outline |
-| `idea` | Grade-band cast lock | Character bible |
+| `idea` | Story-derived lesson characters | Character bible |
 | `script` | Narration packages | Screenplay card |
 | `scene_plan` | Shots as scenes | Empty filmstrip |
 | `assets` | Image → video → TTS per shot | Filmstrip fills live |

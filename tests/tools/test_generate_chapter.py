@@ -143,7 +143,7 @@ def test_lesson10_cast_from_glory_of_life_story():
     assert any("HERMITAGE" in lid or "GANGES" in lid for lid in cast["locations"])
     swami = cast["characters"]["CHAR_SWAMI"]["canonical_description"].lower()
     devotee = cast["characters"]["CHAR_DEVOTEE"]["canonical_description"].lower()
-    assert "locked cast" in swami
+    assert "locked cast" not in swami
     # Grade-4 cast: devotee is a schoolboy (12–13), not an adult with facial hair
     assert "12" in devotee or "13" in devotee or "schoolboy" in devotee or "child" in devotee
     assert "mustache" not in devotee

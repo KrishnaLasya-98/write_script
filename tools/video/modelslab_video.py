@@ -26,13 +26,15 @@ from tools.base_tool import (
 
 _TEXT_ENDPOINT = "https://modelslab.com/api/v6/video/text2video_ultra"
 _IMAGE_ENDPOINT = "https://modelslab.com/api/v6/video/img2video_ultra"
+_MINIMAX_ENDPOINT = "https://modelslab.com/api/v6/video/img2video"
 _V7_IMAGE_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/image-to-video"
 _V7_TEXT_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/text-to-video"
 _V7_FETCH_ENDPOINT = "https://modelslab.com/api/v7/video-fusion/fetch"
 
-# Ultra endpoints support wan2.2 + ltx-2.3; v7 fusion supports many model_ids.
-_ULTRA_MODELS = {"wan2.2", "wan2.1", "ltx-2.3"}
-_DEFAULT_I2V_MODEL = "ltx-2.3"
+_ULTRA_MODELS = {"wan-2.2-i2v", "ltx-2.3"}
+_MINIMAX_MODELS = {"h3-minimax-r2v", "h3-minimax-start-end-frame"}
+_ALL_MODELS = {"wan-2.2-i2v", "wan2.2", "wan2.1", "ltx-2.3", "h3-minimax-r2v", "h3-minimax-start-end-frame"}
+_DEFAULT_I2V_MODEL = "wan-2.2-i2v"
 _DEFAULT_T2V_MODEL = "ltx-2.3"
 
 # Single source of truth for the default ModelsLab video timeout.
@@ -45,13 +47,13 @@ _DEFAULT_T2V_MODEL = "ltx-2.3"
 # constant so both sides read the same env var
 # (``MODELSLAB_VIDEO_TIMEOUT``) and share one default.
 #
-# The 180 s default matches production behaviour: the renderer wants to
-# fail fast and fall back to the Ken Burns / parallax path when
-# ModelsLab is slow. Callers that legitimately need longer polls
-# (batch tests, one-off scripts) can either pass ``timeout_seconds``
-# explicitly or export ``MODELSLAB_VIDEO_TIMEOUT``.
+# The 180 s default is for generic callers. Educational Wan I2V polls longer
+# (``MODELSLAB_I2V_TIMEOUT_SECONDS`` / ``MODELSLAB_VIDEO_I2V_TIMEOUT``).
 MODELSLAB_VIDEO_DEFAULT_TIMEOUT_SECONDS: float = float(
     os.environ.get("MODELSLAB_VIDEO_TIMEOUT", "180")
+)
+MODELSLAB_I2V_TIMEOUT_SECONDS: float = float(
+    os.environ.get("MODELSLAB_VIDEO_I2V_TIMEOUT", "900")
 )
 
 # First wait before the first poll. Historically this was a hard-coded
@@ -75,6 +77,19 @@ def allow_modelslab_model_fallback(inputs: dict[str, Any] | None = None) -> bool
     if inputs and "allow_model_fallback" in inputs:
         return bool(inputs.get("allow_model_fallback"))
     return _env_flag("MODELSLAB_ALLOW_MODEL_FALLBACK")
+
+
+def _should_use_ultra(operation: str, model: str, api_variant: str) -> bool:
+    variant = str(api_variant or "").strip().lower()
+    if variant == "v7" or model in _MINIMAX_MODELS:
+        return False
+    if model == "wan-2.2-i2v":
+        return True
+    if operation == "image_to_video" and model in {"wan2.2", "wan2.1"}:
+        return _env_flag("MODELSLAB_WAN_I2V_ULTRA")
+    if variant == "ultra":
+        return True
+    return model in _ULTRA_MODELS
 
 
 def resolve_video_poll_settings(inputs: dict[str, Any] | None = None) -> dict[str, float]:
@@ -155,9 +170,12 @@ class ModelsLabVideo(BaseTool):
     dependencies = ["env:MODELSLAB_API_KEY"]
     install_instructions = "Set MODELSLAB_API_KEY in OpenMontage/.env."
     agent_skills = ["ai-video-gen"]
-    capabilities = ["text_to_video", "image_to_video"]
+    capabilities = ["text_to_video", "image_to_video", "reference_to_video"]
     supports = {"text_to_video": True, "image_to_video": True, "reference_image": True, "native_audio": False}
-    best_for = ["LTX 2.3 / Wan image-to-video and text-to-video clips via ModelsLab"]
+    best_for = [
+        "Wan 2.2 / LTX-2.3 image-to-video clips via ModelsLab Ultra",
+        "MiniMax H3 Reference2Video multi-image consistent video generation",
+    ]
     not_good_for = ["clips longer than the model frame limit"]
     fallback_tools = ["wan_video", "minimax_video"]
 
@@ -173,16 +191,21 @@ class ModelsLabVideo(BaseTool):
             },
             "model": {
                 "type": "string",
-                "enum": ["ltx-2.3", "wan2.2", "wan2.1"],
-                "default": "ltx-2.3",
-                "description": "ModelsLab Ultra model_id. Prefer ltx-2.3 for educational I2V.",
+                "enum": sorted(_ALL_MODELS),
+                "default": "wan-2.2-i2v",
+                "description": "ModelsLab model_id. Options: wan-2.2-i2v, h3-minimax-r2v, h3-minimax-start-end-frame, ltx-2.3, wan2.2",
             },
             "reference_image_url": {"type": "string"},
             "image_url": {"type": "string"},
+            "init_image": {
+                "description": "Single URL string or array of URL strings for reference images",
+            },
             "portrait": {"type": "boolean", "default": False},
             "negative_prompt": {"type": "string"},
             "fps": {"type": "integer", "minimum": 16, "maximum": 25, "default": 16},
-            "num_frames": {"type": "integer", "minimum": 81, "maximum": 120, "default": 81},
+            "num_frames": {"type": "integer", "minimum": 81, "maximum": 122, "default": 81},
+            "duration": {"type": "integer", "minimum": 4, "maximum": 15, "default": 5},
+            "resolution": {"type": "integer", "default": 480},
             "output_path": {"type": "string"},
             "poll_interval_seconds": {
                 "type": "number",
@@ -214,9 +237,12 @@ class ModelsLabVideo(BaseTool):
             },
             "api_variant": {
                 "type": "string",
-                "enum": ["ultra", "v7"],
+                "enum": ["ultra", "v7", "minimax"],
                 "default": "ultra",
-                "description": "ultra = v6 *2video_ultra (ltx-2.3/wan). v7 = video-fusion.",
+                "description": (
+                    "ultra = v6 *2video_ultra (ltx-2.3, wan-2.2-i2v). v7 = video-fusion. "
+                    "MiniMax models route to /api/v6/video/img2video automatically."
+                ),
             },
         },
     }
@@ -257,43 +283,64 @@ class ModelsLabVideo(BaseTool):
             return ToolResult(success=False, error=self.install_instructions)
         operation = str(inputs.get("operation", "image_to_video"))
         model = str(inputs.get("model", _DEFAULT_I2V_MODEL if operation == "image_to_video" else _DEFAULT_T2V_MODEL))
-        reference = inputs.get("reference_image_url") or inputs.get("image_url")
+        reference = (
+            inputs.get("init_image")
+            or inputs.get("reference_image_url")
+            or inputs.get("image_url")
+        )
         if operation == "image_to_video" and not reference:
             return ToolResult(
                 success=False,
-                error="ModelsLab image-to-video requires reference_image_url.",
+                error="ModelsLab image-to-video requires reference_image_url or init_image.",
             )
 
         started = time.time()
         api_variant = str(inputs.get("api_variant", "ultra")).lower()
-        # Prefer Ultra for ltx-2.3 / wan; v7 for other fusion models.
-        use_ultra = api_variant == "ultra" or model in _ULTRA_MODELS
+        use_ultra = _should_use_ultra(operation, model, api_variant)
+        is_minimax = model in _MINIMAX_MODELS
+        fps = int(inputs.get("fps", 16))
+        num_frames = int(inputs.get("num_frames", 81))
+        duration = int(inputs.get("duration", 5))
 
-        # Ultra body (docs): key, model_id, prompt, init_image (string URL),
-        # negative_prompt, resolution, num_frames, fps, portrait, …
         payload: dict[str, Any] = {
             "key": api_key,
             "model_id": model,
             "prompt": inputs["prompt"],
-            "portrait": bool(inputs.get("portrait", False)),
             "negative_prompt": inputs.get(
                 "negative_prompt",
-                "blurry, distorted, inconsistent character, flicker, text, watermark",
+                "blurry, distorted, inconsistent character, flicker, text, watermark, low quality",
             ),
-            "fps": int(inputs.get("fps", 16)),
-            "num_frames": int(inputs.get("num_frames", 81)),
-            "resolution": int(inputs.get("resolution", 480)),
         }
-        if reference:
-            # Ultra docs: init_image is a single URL string.
-            # v7 fusion: init_image is an array of URLs.
-            payload["init_image"] = reference if use_ultra else [reference]
-
-        if use_ultra:
+        if is_minimax:
+            endpoint = _MINIMAX_ENDPOINT
+            payload["duration"] = str(duration)
+            payload["resolution"] = f"{int(inputs.get('resolution', 768))}P" if "768" in str(inputs.get("resolution", "")) else "768P"
+            if reference:
+                payload["init_image"] = reference if isinstance(reference, list) else [reference]
+            if inputs.get("init_video"):
+                payload["init_video"] = inputs["init_video"]
+            if inputs.get("init_audio"):
+                payload["init_audio"] = inputs["init_audio"]
+        elif use_ultra:
+            # Docs: img2video_ultra wants a string URL, int fps/frames, resolution.
+            payload["portrait"] = bool(inputs.get("portrait", False))
+            payload["fps"] = fps
+            payload["num_frames"] = num_frames
+            payload["resolution"] = int(inputs.get("resolution", 480))
+            payload["num_inference_steps"] = int(inputs.get("num_inference_steps", 8))
+            payload["guidance_scale"] = float(inputs.get("guidance_scale", 1.0))
+            if reference:
+                payload["init_image"] = reference[0] if isinstance(reference, list) else str(reference)
             endpoint = (
                 _IMAGE_ENDPOINT if operation == "image_to_video" else _TEXT_ENDPOINT
             )
         else:
+            # origin/dev Wan I2V: v7 fusion, init_image array, string fps/frames.
+            payload["output_type"] = "mp4"
+            payload["fps"] = str(fps)
+            payload["num_frames"] = str(num_frames)
+            if reference:
+                payload["init_image"] = reference if isinstance(reference, list) else [reference]
             endpoint = (
                 _V7_IMAGE_ENDPOINT if operation == "image_to_video" else _V7_TEXT_ENDPOINT
             )
@@ -304,7 +351,6 @@ class ModelsLabVideo(BaseTool):
             data = response.json()
             
             # Extract task info regardless of initial status
-            # ModelsLab uses camelCase "taskId" not snake_case "task_id"
             video_url = self._find_url(data.get("output") or data.get("video") or data.get("links") or data)
             task_id = (
                 data.get("id") 
@@ -315,7 +361,6 @@ class ModelsLabVideo(BaseTool):
             fetch_url = data.get("fetch_result")
             
             # If we have a task_id, the job is queued - start polling
-            # Don't fail immediately on "error" or "queued" status if task_id exists
             if not task_id and str(data.get("status", "")).lower() in {"error", "failed"}:
                 # Retry once via v7 Seedance I2V only when the caller opts in.
                 if (
@@ -326,7 +371,7 @@ class ModelsLabVideo(BaseTool):
                     v7_payload = {
                         "key": api_key,
                         "model_id": "seedance-i2v",
-                        "init_image": [reference],
+                        "init_image": [reference] if isinstance(reference, str) else reference,
                         "prompt": inputs["prompt"],
                         "negative_prompt": payload["negative_prompt"],
                     }
@@ -358,7 +403,6 @@ class ModelsLabVideo(BaseTool):
                         model=model,
                     )
             
-            # Continue with polling if we have task_id
             future_links = [
                 link
                 for link in (data.get("future_links") or [])
@@ -382,10 +426,10 @@ class ModelsLabVideo(BaseTool):
                         except Exception:
                             pass
                     try:
-                        if use_ultra:
+                        if is_minimax or use_ultra:
+                            poll_url = fetch_url or f"https://modelslab.com/api/v6/video/fetch/{task_id}"
                             poll = requests.get(
-                                fetch_url
-                                or f"https://modelslab.com/api/v6/video/fetch/{task_id}",
+                                poll_url,
                                 params={"key": api_key},
                                 timeout=min(60, poll_settings["timeout_seconds"]),
                             )

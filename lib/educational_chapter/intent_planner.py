@@ -55,7 +55,7 @@ def infer_narrative_intent(
     title = section_title.lower()
 
     if visual_type == "QUIZ" or "?" in narration:
-        if n.startswith(("answer", "because", "the swami", "generosity")):
+        if n.startswith(("answer", "because", "we can", "therefore", "this means")):
             return "comprehension"
         return "question" if "?" in narration else "comprehension"
     if "vocabulary" in title or "glossary" in title:
@@ -79,12 +79,12 @@ def infer_narrative_intent(
         return "action"
     if re.search(r"\b(surprised|afraid|curious|understood|realized|smiled|gasped|shocked)\b", n):
         return "reaction"
-    if re.search(r"\b(everywhere|visible|see|show|means|therefore|glory|generosity|help)\b", n):
+    if re.search(r"\b(everywhere|visible|see|show|means|therefore|discovered|found|revealed)\b", n):
         return "reveal"
     if re.search(r"\b(moral|lesson|remember|always|never forget)\b", n):
         return "moral"
-    if re.search(r"\b(river|cloud|wind|sunrise|forest|mist|light|shadow)\b", n) and not re.search(
-        r"\b(swami|devotee|child|monk|teacher)\b", n
+    if re.search(r"\b(river|cloud|wind|sunrise|forest|mist|light|shadow|reeds|moon)\b", n) and not re.search(
+        r"\b(student|child|teacher|narrator|boy|girl)\b", n
     ):
         return "atmosphere"
     return "transition"
@@ -123,7 +123,7 @@ def infer_character_actions(
             r"[\"“].+[\"”]|whispered|said|asked|mouthed|read aloud", n
         ):
             named = bool(re.search(rf"\b{re.escape(name.lower())}\b", n))
-            if named or (role == "swami" and "swami" in n):
+            if named or (role and role in n):
                 add(
                     cid,
                     name,
@@ -150,19 +150,26 @@ def infer_character_actions(
             elif re.search(r"\b(hide|duck|crouch|ducked)\b", n):
                 add(cid, name, "hiding", "ducking behind a bookshelf", "worried", "toward the threat")
             elif re.search(r"\b(grab|picked|lifted|sneaked)\b", n):
-                add(cid, name, "grabbing the diary", "hands reaching then clutching a book", "urgent", "on the diary")
+                add(cid, name, "grabbing", "hands reaching then clutching an object", "urgent", "on object")
             else:
                 add(cid, name, "performing the beat action", "full-body motion matching the story moment", "engaged", "scene focal point")
         elif narrative_intent == "reaction":
             expr = "surprised" if re.search(r"\b(surpris|shock|gasp)\b", n) else "thoughtful"
             add(cid, name, "reacting", "subtle body shift", expr, "toward event")
         elif narrative_intent == "reveal" or narrative_intent == "teaching":
-            if role in {"swami", "monk"} or "teacher" in name.lower():
+            if "teacher" in role or "teacher" in name.lower() or "mentor" in role:
                 add(cid, name, "teaching", "open palm gesture", "calm wise", "toward student")
             else:
                 add(cid, name, "learning", "attentive posture", "curious", "toward teacher")
         elif narrative_intent == "establish":
-            add(cid, name, "present in scene", "relaxed natural pose", "calm", "environment")
+            add(
+                cid,
+                name,
+                "settling into the scene",
+                "small body moving, blink, weight transfer",
+                "calm",
+                "environment",
+            )
         else:
             add(cid, name, "in scene", "natural pose", "neutral warm", "camera")
 

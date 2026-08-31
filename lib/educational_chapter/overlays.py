@@ -285,27 +285,42 @@ def burn_captions_drawtext(
         return {"mode": "none", "cue_count": 0}
 
     work_dir.mkdir(parents=True, exist_ok=True)
-    current = video
-    temp_paths: list[Path] = []
-    # Limit chain length for ffmpeg stability; still covers typical section cue counts
-    for i, cue in enumerate(cues[:40]):
+    pngs: list[tuple[Path, dict[str, Any]]] = []
+    for i, cue in enumerate(cues):
         png = work_dir / f"cap_{i:03d}.png"
         render_caption_png(png, cue["text"])
-        out = work_dir / f"capburn_{i:03d}.mp4"
-        composite_overlay_timed(
-            current,
-            png,
-            out,
-            start=float(cue["start"]),
-            end=float(cue["end"]),
-        )
-        temp_paths.append(out)
-        current = out
+        pngs.append((png, cue))
 
-    import shutil
-
-    shutil.copy2(current, output)
-    return {"mode": "burned_png_overlay", "cue_count": min(len(cues), 40)}
+    inputs: list[str] = ["-i", str(video)]
+    for png, _ in pngs:
+        inputs += ["-i", str(png)]
+    filters: list[str] = []
+    last = "0:v"
+    for i, (_, cue) in enumerate(pngs, start=1):
+        out = f"v{i}"
+        enable = f"between(t\\,{float(cue['start']):.3f}\\,{float(cue['end']):.3f})"
+        filters.append(f"[{last}][{i}:v]overlay=0:0:enable='{enable}'[{out}]")
+        last = out
+    _run_ffmpeg(
+        [
+            *inputs,
+            "-filter_complex",
+            ";".join(filters),
+            "-map",
+            f"[{last}]",
+            "-map",
+            "0:a?",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-shortest",
+            str(output),
+        ]
+    )
+    return {"mode": "burned_png_overlay_one_pass", "cue_count": len(cues)}
 
 
 def _seconds_to_srt_ts(seconds: float) -> str:

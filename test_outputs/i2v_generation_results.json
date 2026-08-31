@@ -1,0 +1,51 @@
+{
+  "image_url": "https://pub-3626123a908346a7a8be8d9295f44e26.r2.dev/temp/6a8ebc48b2b954.73116542.png",
+  "results": [
+    {
+      "scenario": {
+        "name": "scenario1_teaching",
+        "prompt": "Slow gentle push-in camera movement towards Swami's face,\nSwami gestures with right hand while speaking wisdom,\ndevotee sits still listening attentively,\nwarm peaceful atmosphere,\nnatural subtle motion, cinematic 24fps pacing",
+        "description": "Teaching Dialogue (Most Common in Lesson 10)",
+        "checks": [
+          "Camera push-in smooth and professional?",
+          "Hand gesture natural and organic?",
+          "Character face stable during motion (no morphing)?",
+          "Devotee remains still and attentive?"
+        ]
+      },
+      "success": false,
+      "error": "Both wan2.2 and ltx-2.3 failed"
+    },
+    {
+      "scenario": {
+        "name": "scenario3_environment",
+        "prompt": "Gentle slow pan right across peaceful hermitage scene,\ntree leaves sway softly in morning breeze,\nriver water flows naturally in background,\nwarm golden sunlight filtering through foliage,\nserene establishing shot, cinematic parallax",
+        "description": "Environmental Atmosphere (Establishing)",
+        "checks": [
+          "Camera pan smooth with natural motion blur?",
+          "Environmental elements animate naturally (leaves, water)?",
+          "Parallax depth feels cinematic?",
+          "Atmospheric mood maintained throughout?"
+        ]
+      },
+      "success": false,
+      "error": "Both wan2.2 and ltx-2.3 failed"
+    },
+    {
+      "scenario": {
+        "name": "scenario2_reaction",
+        "prompt": "Close-up shot, camera slowly dollies in on devotee's face,\ndevotee's eyes widen slightly with curiosity and wonder,\nsubtle head tilt forward showing interest,\ngentle facial expression change from neutral to understanding,\nsoft intimate lighting, emotional moment",
+        "description": "Emotional Reaction (Close-up)",
+        "checks": [
+          "Facial expression changes smooth and natural?",
+          "Eye movement convincing?",
+          "Character identity stable during emotion?",
+          "Camera movement enhances intimacy?"
+        ]
+      },
+      "success": false,
+      "error": "Both wan2.2 and ltx-2.3 failed"
+    }
+  ],
+  "timestamp": "2026-08-26 15:43:31"
+}
